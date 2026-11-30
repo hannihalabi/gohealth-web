@@ -1,0 +1,21 @@
+.lab-records { min-width: 0; }
+.lab-records > .panel-heading { margin-bottom: 10px; }
+.lab-organ-view { margin: 0 0 8px; }
+.lab-organ-view > summary { cursor: pointer; color: var(--plum); font-size: 13px; font-weight: 650; padding: 5px 0; }
+.lab-organ-view .lb { margin-top: 8px; }
+.record-lab { padding: 10px 0; }
+.record-lab .record-top { align-items: center; gap: 6px 12px; }
+.record-lab .record-top > div { min-width: 0; }
+.record-lab .pill { padding: 3px 7px; }
+.record-lab .record-top .lab-record-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 4px 0; font-size: 13px; }
+.lab-record-heading span { font-size: 12px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
+.lab-result-list { margin: 4px 0; padding: 0; list-style: none; }
+.lab-result-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 108px); align-items: center; gap: 6px 14px; padding: 7px 0; border-top: 1px solid #f1edf3; font-size: 12px; }
+.lab-result-row > strong { overflow-wrap: anywhere; }
+.record-lab .record-footer { margin-top: 5px; }
+.record-lab .comment { margin: 5px 0; padding: 5px 8px; }
+@media (max-width: 650px) {
+  .lab-result-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); gap: 2px 12px; }
+  .lab-result-row .lab-range { grid-area: 1 / 2 / span 2; }
+  .lab-result-row > span { grid-column: 1; font-size: 11px; }
+}

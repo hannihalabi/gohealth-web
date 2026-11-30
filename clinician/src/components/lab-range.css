@@ -1,0 +1,11 @@
+.lab-range { display: grid; gap: 4px; min-width: 0; }
+.lab-track { position: relative; height: 8px; border-radius: 999px; background: #f1edf3; }
+.lab-band { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: #cfe9db; }
+.lab-mark { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; background: #24785b; box-shadow: 0 1px 3px #0004; }
+.lab-mark.low { background: #2563c9; }
+.lab-mark.high { background: #c4213d; }
+.lab-label { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: 8px; row-gap: 1px; font-size: 11.5px; color: var(--muted); }
+.lab-label b { font-variant-numeric: tabular-nums; color: var(--ink); }
+.lab-label b.low { color: #2563c9; }
+.lab-label b.high { color: #c4213d; }
+.lab-reference-note { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }

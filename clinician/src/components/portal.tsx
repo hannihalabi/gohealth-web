@@ -70,10 +70,12 @@ import { demoDetail, demoHome, demoOtherPatients, demoPatients, demoPublish } fr
 import { AdministrationWorkspace } from "@/components/administration";
 import { PresetField } from "@/components/preset-field";
 import { ImagingWorkspace } from "@/components/imaging-workspace";
+import { LabRange } from "@/components/lab-range";
 import { LabBody } from "@/components/lab-body";
 import { AttestationGrid, type PendingItem } from "@/components/attestation-grid";
 import "./shell.css";
 import "./portal-grid.css";
+import "./lab-records.css";
 import {
   imagingBodyParts,
   qualitativeLabResults,
@@ -1394,7 +1396,7 @@ export function Portal({
                   onSelect={(metric) => navigate({ metric })}
                   onRefresh={() => reload(detail.patient.id, requestId.current)} />
               ) : (
-                <section className="panel">
+                <section className={tab === "lab" ? "panel lab-records" : "panel"}>
                   <div className="panel-heading">
                     <div>
                       <h2>
@@ -1435,7 +1437,10 @@ export function Portal({
                     </div>
                   )}
                   {tab === "lab" && (
-                    <LabBody records={detail.records} identity={detail.patient.identity_label} />
+                    <details className="lab-organ-view">
+                      <summary>Blodprover per organ</summary>
+                      <LabBody records={detail.records} identity={detail.patient.identity_label} />
+                    </details>
                   )}
                   {tab === "imaging" ? (
                     <ImagingWorkspace
@@ -1460,12 +1465,14 @@ export function Portal({
                       )}
                     />
                   ) : records.filter((x) => x.kind === tab).length ? (
-                    records
-                      .filter((x) => x.kind === tab)
-                      .map((r) => (
+                    (tab === "lab"
+                      ? records.filter((x) => x.kind === tab).sort((a, b) => Date.parse(b.payload.sampledAt) - Date.parse(a.payload.sampledAt))
+                      : records.filter((x) => x.kind === tab)
+                    ).map((r) => (
                         <RecordCard
                           key={r.id}
                           record={r}
+                          compactLab={tab === "lab"}
                           canPublish={session.role === "doctor"}
                           onEdit={() =>
                             setEditor({
@@ -1625,15 +1632,17 @@ function RecordCard({
   onPublish,
   canPublish,
   hideArchive,
+  compactLab = false,
 }: {
   record: ClinicalRecord;
   onEdit?: () => void;
   onPublish?: () => void;
   canPublish?: boolean;
   hideArchive?: boolean;
+  compactLab?: boolean;
 }) {
   return (
-    <article className="record">
+    <article className={compactLab ? "record record-lab" : "record"}>
       <div className="record-top">
         <div>
           <span
@@ -1648,10 +1657,18 @@ function RecordCard({
                 : "Publicerat"}
           </span>
           <span className="version">Version {r.version}</span>
-          <h3>{r.payload.title}</h3>
-          <p>
-            {date(r.payload.sampledAt)} · {r.payload.source}
-          </p>
+          {compactLab ? (
+            <h3 className="lab-record-heading">
+              <time dateTime={r.payload.sampledAt}>{date(r.payload.sampledAt)}</time>
+              <span>{r.payload.source}</span>
+              {!/^blodprover?$/i.test(r.payload.title.trim()) && <span>{r.payload.title}</span>}
+            </h3>
+          ) : (
+            <>
+              <h3>{r.payload.title}</h3>
+              <p>{date(r.payload.sampledAt)} · {r.payload.source}</p>
+            </>
+          )}
         </div>
         {onEdit && (
           <button className="button secondary small" onClick={onEdit}>
@@ -1659,7 +1676,24 @@ function RecordCard({
           </button>
         )}
       </div>
-      {r.kind === "lab" ? (
+      {r.kind === "lab" && compactLab ? (
+        <ul className="lab-result-list">
+          {r.payload.observations.map((observation, index) => {
+            const { comparator, value, unit, referenceLow, referenceHigh, referenceText } = observation;
+            const literal = comparator === "=" || comparator === "text" ? value : comparator + value;
+            const numeric = comparator === "=" && value.trim() !== "" ? Number(value.replace(",", ".")) : NaN;
+            const status = displayStatus({ ...observation, value: value.replace(",", ".") });
+            return (
+              <li key={`${observation.code}-${index}`} className="lab-result-row">
+                <strong>{observation.name}</strong>
+                <LabRange value={Number.isFinite(numeric) ? numeric : null} low={referenceLow} high={referenceHigh}
+                  result={`${comparator === "text" ? literal : literal.replace(".", ",")} ${unit}`.trim()} note={referenceText} />
+                <span className={status === "Utanför intervall" ? "warning" : "muted"}>{status}</span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : r.kind === "lab" ? (
         <div className="table-scroll">
           <table className="results">
             <thead>

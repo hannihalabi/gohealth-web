@@ -4,6 +4,7 @@ import {
   MessagesSquare, RefreshCw, Send, Sparkles, Undo2, Volume2, VolumeX, WifiOff, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { LabRange } from "@/components/lab-range";
 import { AssistantAvatar } from "@/components/assistant-avatar";
 import { buildBriefing, deviationCategory, followupsDue, greetingFor, type FocusTarget } from "@/lib/assistant";
 import { addDays, stockholmDate, weekStart } from "@/lib/booking";
@@ -363,7 +364,7 @@ function DeviationsCard({ data, selected, setTab, isDoctor, onReview, onOpenPati
                 <span>{d.category === "lab" ? d.data?.name ?? d.title : d.title}</span>
               </button>
               <div className="dev-viz">
-                {d.category === "lab" && d.data?.value != null ? <LabRange d={d} /> : d.category === "vitals" ? <Trend d={d} /> : <small>{d.detail}</small>}
+                {d.category === "lab" && d.data?.value != null ? <LabRange value={d.data.value} low={d.data.low} high={d.data.high} result={`${num(d.data.value)} ${d.data.unit ?? ""}`.trim()} /> : d.category === "vitals" ? <Trend d={d} /> : <small>{d.detail}</small>}
               </div>
               <div className="dev-review">
                 {d.reviewed_at ? (
@@ -384,28 +385,6 @@ function DeviationsCard({ data, selected, setTab, isDoctor, onReview, onOpenPati
         En granskad trend kommer tillbaka nästa vecka om den består.
       </p>
     </Card>
-  );
-}
-
-/** Where the value lies against the reference range. */
-function LabRange({ d }: { d: HomeDeviation }) {
-  const { value = 0, low, high, unit } = d.data ?? {};
-  const lo = low ?? Math.min(value, high ?? value) * 0.5;
-  const hi = high ?? Math.max(value, low ?? value) * 1.5;
-  const min = Math.min(lo, value) - (hi - lo) * 0.35;
-  const max = Math.max(hi, value) + (hi - lo) * 0.35;
-  const pos = (v: number) => `${Math.max(0, Math.min(100, ((v - min) / (max - min || 1)) * 100))}%`;
-  return (
-    <div className="lab-range" title={`Referens ${low != null ? num(low) : "–"}–${high != null ? num(high) : "–"} ${unit ?? ""}`}>
-      <div className="lab-track">
-        <i className="lab-band" style={{ left: pos(lo), width: `calc(${pos(hi)} - ${pos(lo)})` }} />
-        <i className={"lab-mark " + (d.data?.direction ?? "high")} style={{ left: pos(value) }} />
-      </div>
-      <div className="lab-label">
-        <b className={d.data?.direction ?? "high"}>{num(value)} {unit}</b>
-        <span>ref {low != null ? num(low) : "–"}–{high != null ? num(high) : "–"}</span>
-      </div>
-    </div>
   );
 }
 
