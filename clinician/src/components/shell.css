@@ -34,6 +34,18 @@ select.admin-org { padding: 6px 8px; border-radius: 8px; border: 1px solid var(-
   .admin-search kbd, .admin-pill, .admin-crumb-sep { display: none; }
 }
 
+.clinical-workspace .admin-topbar {
+  background: linear-gradient(90deg, #a71668, #d81b7d 50%, #a71668);
+  color: #fff;
+  border-bottom-color: #94145d;
+}
+.clinical-workspace .admin-topbar :is(.admin-brand, .admin-brand i, .admin-crumb-sep, .topbar-user, .topbar-user strong, .topbar-user-admin) { color: inherit; }
+.clinical-workspace .admin-topbar .admin-brand .brand-mark { background: #fff; color: #a71668; }
+.clinical-workspace .admin-topbar .role-badge { box-shadow: 0 0 0 1px #ffffff66; }
+.clinical-workspace .admin-topbar .role-psychologist { color: #281c18; }
+.clinical-workspace .admin-topbar a:focus-visible { outline-color: #fff; }
+.clinical-workspace .admin-search:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+
 /* Signed-in clinician next to the search field. */
 .topbar-user { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 0; }
 .topbar-user strong { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
