@@ -1,5 +1,27 @@
-.inbox { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; min-height: calc(100vh - 170px); }
-.inbox-list { border: 1px solid var(--line); border-radius: 14px; background: #fff; overflow: hidden; }
+.clinical-workspace .main-shell:has(.inbox) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.clinical-workspace .main-shell:has(.inbox) > .content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  padding-bottom: 16px;
+}
+.clinical-workspace .main-shell:has(.inbox) > .content > :not(.inbox) { flex-shrink: 0; }
+
+.inbox {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 240px;
+}
+.inbox-list { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 14px; background: #fff; overflow: hidden; }
 .inbox-list > header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 16px 16px 10px; }
 .inbox-list h1 { margin: 0; font-size: 20px; }
 .inbox-list header p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
@@ -7,7 +29,8 @@
 .inbox-filters button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .inbox-filters button span { font-size: 11px; font-weight: 700; background: #f1edf3; border-radius: 999px; padding: 0 6px; }
 .inbox-filters button.active { background: #f5eff5; border-color: #e5d3e2; color: var(--plum); font-weight: 600; }
-.inbox-list ul { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 290px); overflow-y: auto; }
+.inbox-list > :not(ul) { flex-shrink: 0; }
+.inbox-list > ul { flex: 1; min-height: 0; list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior-y: contain; }
 .inbox-row { display: flex; align-items: center; gap: 11px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--line); background: #fff; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 .inbox-row:hover { background: #faf7fa; }
 .inbox-row.selected { background: #f5eff5; box-shadow: inset 3px 0 0 var(--plum); }
@@ -21,13 +44,13 @@
 .inbox-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #c4213d; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; flex: none; }
 .inbox-empty { display: grid; justify-items: center; gap: 8px; padding: 32px 20px; color: var(--muted); font-size: 13px; text-align: center; }
 .inbox-empty p { margin: 0; }
-.inbox-chat { min-width: 0; }
-.inbox-chat-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.inbox-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
+.inbox-chat-head { flex-shrink: 0; display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .inbox-chat-head > div { display: grid; flex: 1; min-width: 0; }
 .inbox-chat-head strong { font-size: 17px; }
 .inbox-chat-head small { color: var(--muted); font-size: 12px; }
 .inbox-back { display: none; border: 0; background: none; color: var(--plum); font: inherit; font-weight: 600; cursor: pointer; padding: 4px 0; }
-.inbox-placeholder { display: grid; place-items: center; gap: 8px; min-height: 360px; border: 1px dashed var(--line); border-radius: 14px; color: var(--muted); }
+.inbox-placeholder { display: grid; flex: 1; place-content: center; justify-items: center; gap: 8px; border: 1px dashed var(--line); border-radius: 14px; color: var(--muted); }
 .inbox-placeholder p { margin: 0; }
 @media (max-width: 979px) {
   .inbox { grid-template-columns: 1fr; }
