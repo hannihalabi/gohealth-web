@@ -105,7 +105,7 @@ export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, onRefresh, version]);
 
-  const { priorStart, priorEnd, recentStart, recentEnd, metrics } = patientTrends(trend?.series ?? []);
+  const { priorStart, priorEnd, recentStart, recentEnd, metrics, sharedCount } = patientTrends(trend?.series ?? []);
   const changes = metrics.filter((metric) => metric.difference !== null && metric.tone !== "steady");
   const { deviations: labs, comparableResults } = recentLabSummary(records);
   const refresh = () => {
@@ -123,6 +123,9 @@ export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
           <h2 id="ps-title">Patientassistenten</h2>
           <p title={`Jämförelsen kräver minst ${minimumComparisonDays} dagar med data i varje period.`}>
             {day(recentStart)}–{day(recentEnd)} jämfört med {day(priorStart)}–{day(priorEnd)}
+            {trend && !loading && (
+              <> · Granskar {sharedCount ? `alla ${sharedCount} delade mätkategorier` : "inga delade mätvärden ännu"}</>
+            )}
           </p>
         </div>
         <button type="button" className="ps-refresh" onClick={refresh} disabled={loading}
@@ -137,13 +140,19 @@ export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
         </p>
       )}
 
-      <div className="ps-tiles">
-        {loading && !trend
-          ? metrics.map((metric) => <div key={metric.kind} className="ps-tile ps-tile-skeleton" aria-hidden="true" />)
-          : metrics.map((metric) => (
-              <MetricTile key={metric.kind} metric={metric} onOpen={() => onMetric(metric.kind)} />
-            ))}
-      </div>
+      {loading && !trend ? (
+        <div className="ps-tiles">
+          {[0, 1, 2].map((i) => <div key={i} className="ps-tile ps-tile-skeleton" aria-hidden="true" />)}
+        </div>
+      ) : metrics.length ? (
+        <div className="ps-tiles">
+          {metrics.map((metric) => (
+            <MetricTile key={metric.kind} metric={metric} onOpen={() => onMetric(metric.kind)} />
+          ))}
+        </div>
+      ) : (
+        !error && <p className="ps-muted-line ps-no-metrics">Inga mätvärden delade med mottagningen ännu.</p>
+      )}
 
       <div className="ps-split">
         <div className="ps-labs">
@@ -177,7 +186,7 @@ export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
           <h3>Till samtalet</h3>
           {changes.length || labs.length ? (
             <ul>
-              {changes.slice(0, 2).map((metric) => <li key={metric.kind}>{metric.question}</li>)}
+              {changes.slice(0, 3).map((metric) => <li key={metric.kind}>{metric.question}</li>)}
               {!!labs.length && <li>Gå igenom avvikande provsvar och bedöm uppföljning.</li>}
             </ul>
           ) : (

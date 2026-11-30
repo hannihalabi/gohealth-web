@@ -187,10 +187,23 @@ export function demoDetail(patient: Patient): PatientDetail {
             definition: "sleep",
             deleted_at: null,
           };
+        })).concat(Array.from({ length: 60 }, (_, idx) => {
+          const n = 60 - idx;
+          const at = demoDay(n, 7);
+          return {
+            id: `demo-oxygen-${n}`,
+            kind: "oxygen",
+            value: (n > 30 ? 98 : 96) + [0, 1, -1, 0, 1, 0, -1][idx % 7] * 0.5,
+            unit: "%",
+            start_at: at.toISOString(),
+            end_at: at.toISOString(),
+            source: "Syntetisk klocka",
+            definition: "oxygen",
+            deleted_at: null,
+          };
         })).concat(([
           ["hrv", "ms", [48, 52, 45, 50, 55, 47, 51], 1],
           ["weight", "kg", [82.4, 82.1, 82.3, 81.9, 81.8, 82.0, 81.7], 1],
-          ["oxygen", "%", [97, 98, 97, 96, 98, 97, 98], 1],
         ] as const).flatMap(([kind, unit, base]) => Array.from({ length: 14 }, (_, i) => ({
           id: `demo-${kind}-${i}`,
           kind,

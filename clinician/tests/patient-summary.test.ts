@@ -44,7 +44,33 @@ test("old or sparse records suppress a directional comparison", () => {
   const sparse = [...values.slice(0, 40), row("2026-11-29", 8000)];
   assert.equal(measure(sparse).stale, false);
   assert.equal(measure(sparse).difference, null);
-  assert.equal(measure([row("2026-11-29", 5000, "raw.steps")]).recent, null);
+  // An unrelated kind never counts as steps: with no real steps data at all, the metric is left out entirely.
+  assert.equal(patientTrends([row("2026-11-29", 5000, "raw.steps")], today).metrics.find((m) => m.kind === "steps"), undefined);
+});
+
+test("the overview reviews every shared measurement and fills up to three with the steadiest, in review order", () => {
+  const level = (kind: string, value: number) => Array.from({ length: 60 }, (_, i) => row(addDays(today, i - 60), value, kind));
+  // Steps improve (good), resting heart rate worsens (watch); HRV and oxygen stay flat (steady, unflagged).
+  const rows = [
+    ...level("steps", 6000).map((r, i) => (i >= 30 ? { ...r, value: 8000 } : r)),
+    ...level("resting-heart-rate", 60).map((r, i) => (i >= 30 ? { ...r, value: 70 } : r)),
+    ...level("hrv", 50), ...level("oxygen", 97),
+  ];
+  const result = patientTrends(rows, today);
+  assert.equal(result.sharedCount, 4, "every one of the four synced kinds was reviewed");
+  const kinds = result.metrics.map((m) => m.kind);
+  assert.ok(kinds.includes("steps") && kinds.includes("resting-heart-rate"), "both flagged metrics are always shown");
+  assert.equal(result.metrics.length, 3, "fills up to the minimum of three, not every steady kind");
+  assert.equal(kinds[2], "oxygen", "oxygen is reviewed ahead of HRV as filler");
+  assert.equal(patientTrends([], today).sharedCount, 0);
+  assert.deepEqual(patientTrends([], today).metrics, []);
+});
+
+test("weight is reported but never judged good or watch", () => {
+  const rows = Array.from({ length: 60 }, (_, i) => row(addDays(today, i - 60), i < 30 ? 90 : 70, "weight"));
+  const metric = patientTrends(rows, today).metrics.find((m) => m.kind === "weight");
+  assert.equal(metric?.tone, "steady");
+  assert.notEqual(metric?.difference, 0);
 });
 
 test("lab summary uses the latest eligible result in each analysis and retains its source", () => {
