@@ -5,7 +5,7 @@ import { ClinicianNews } from "@/components/clinician-news";
 import { newsSources, type NewsAgency } from "@/lib/news";
 import { ConsultDialog } from "@/components/consult-dialog";
 import { PatientMessages } from "@/components/patient-messages";
-import { InboxView } from "@/components/inbox-view";
+import { InboxView, type InboxFilter } from "@/components/inbox-view";
 import { CalendarView } from "@/components/calendar-view";
 import { ColleaguesView } from "@/components/colleagues-view";
 import { PatientHistory } from "@/components/patient-history";
@@ -94,7 +94,8 @@ const tabs = [
   ["history", "Historik", History],
 ] as const;
 type Tab = (typeof tabs)[number][0];
-type View = "home" | "inbox" | "calendar" | "patients" | "all" | "attest" | "colleagues" | "news";
+const portalViews = ["home", "inbox", "calendar", "patients", "all", "attest", "colleagues", "news"] as const;
+type View = (typeof portalViews)[number];
 type PortalRoute = {
   view: View;
   patientId: string | null;
@@ -102,11 +103,63 @@ type PortalRoute = {
   metric: string | null;
   range: VitalRange;
   agency: NewsAgency;
+  calendarWeek: string | null;
+  inboxFilter: InboxFilter;
+  conversationId: string | null;
 };
 type PortalHistoryEntry = { route: PortalRoute; scroll: number };
+type PortalHistory = { key: string; current: number; next: number; entries: Map<number, PortalHistoryEntry> };
 const portalHome: PortalRoute = {
   view: "home", patientId: null, tab: "overview", metric: null, range: 30, agency: newsSources[0],
+  calendarWeek: null, inboxFilter: "waiting", conversationId: null,
 };
+
+function readPortalHistory(storageKey: string, accountId: string): PortalHistory | null {
+  try {
+    const state = window.history.state;
+    const saved = JSON.parse(window.sessionStorage.getItem(storageKey) ?? "null");
+    if (!saved || saved.accountId !== accountId || typeof state?.clinicianHistory !== "string"
+      || state.clinicianHistory !== saved.key || !Number.isSafeInteger(state.entry)
+      || !Number.isSafeInteger(saved.next) || !Array.isArray(saved.entries)) return null;
+    const entries = new Map<number, PortalHistoryEntry>();
+    for (const [index, entry] of saved.entries) {
+      const route = entry?.route;
+      if (!Number.isSafeInteger(index) || index < 0 || index >= saved.next || !Number.isFinite(entry?.scroll)
+        || !route || !portalViews.includes(route.view) || !tabs.some(([tab]) => tab === route.tab)
+        || ![7, 30, 90, 365, "all"].includes(route.range)
+        || !["waiting", "mine", "all", "archived"].includes(route.inboxFilter)
+        || ![route.patientId, route.conversationId, route.metric].every((value) => value === null || typeof value === "string")
+        || !(route.calendarWeek === null || (typeof route.calendarWeek === "string" && /^\d{4}-\d{2}-\d{2}$/.test(route.calendarWeek)
+          && Number.isFinite(Date.parse(route.calendarWeek))))) return null;
+      const agency = newsSources.find((source) => source.id === route.agency);
+      if (!agency) return null;
+      entries.set(index, { route: { ...route, agency }, scroll: Math.max(0, entry.scroll) });
+    }
+    return entries.has(state.entry) ? { key: saved.key, current: state.entry, next: saved.next, entries } : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePortalHistory(storageKey: string, accountId: string | undefined, history: PortalHistory) {
+  if (!accountId) return;
+  try {
+    window.sessionStorage.setItem(storageKey, JSON.stringify({
+      key: history.key, accountId, next: history.next,
+      entries: [...history.entries].map(([index, { route, scroll }]) => [index, { route: { ...route, agency: route.agency.id }, scroll }]),
+    }));
+  } catch {
+    // In-memory navigation still works if browser storage is unavailable.
+  }
+}
+
+function clearPortalHistory(storageKey: string) {
+  try {
+    window.sessionStorage.removeItem(storageKey);
+  } catch {
+    // Browser storage may be disabled.
+  }
+}
 const date = (value: string) =>
   new Date(value).toLocaleDateString("sv-SE", {
     day: "numeric",
@@ -196,8 +249,9 @@ export function Portal({
   const [route, setRoute] = useState(portalHome);
   const { view, tab, agency: newsAgency } = route;
   const routeRef = useRef(portalHome);
-  const historyRef = useRef<{ key: string; current: number; next: number; entries: Map<number, PortalHistoryEntry> } | null>(null);
+  const historyRef = useRef<PortalHistory | null>(null);
   const restoreScroll = useRef<number | null>(null);
+  const storageKey = demo ? "gohealth.demo.navigation.v1" : "gohealth.clinical.navigation.v1";
   const searchRef = useRef<HTMLInputElement>(null);
   const findDirectoryPatients = useCallback((term: string, signal: AbortSignal) =>
     findPatients(term, true, demo, signal), [demo]);
@@ -273,6 +327,7 @@ export function Portal({
           if (!demo) {
             requestId.current++;
             listRequestId.current++;
+            clearPortalHistory(storageKey);
             void api("auth", { action: "logout" });
             setSession(null);
             setPatients([]);
@@ -294,7 +349,7 @@ export function Portal({
       window.removeEventListener("pointerdown", reset);
       window.removeEventListener("keydown", reset);
     };
-  }, [demo, session]);
+  }, [demo, session, storageKey]);
   async function search(e?: FormEvent) {
     e?.preventDefault();
     const token = ++listRequestId.current;
@@ -431,22 +486,39 @@ export function Portal({
   const accountId = session?.userId;
 
   useEffect(() => {
-    if (!historyEnabled) return;
-    // Keep patient and view data in memory for the current signed-in workspace only.
-    const history = {
+    if (!historyEnabled) {
+      if (!checking && !administration) clearPortalHistory(storageKey);
+      return;
+    }
+    const restored = accountId ? readPortalHistory(storageKey, accountId) : null;
+    const history: PortalHistory = restored ?? {
       key: window.crypto.randomUUID(), current: 0, next: 1,
-      entries: new Map<number, PortalHistoryEntry>([[0, { route: routeRef.current, scroll: window.scrollY }]]),
+      entries: new Map([[0, { route: routeRef.current, scroll: window.scrollY }]]),
     };
     historyRef.current = history;
     const restoration = window.history.scrollRestoration;
     window.history.scrollRestoration = "manual";
-    window.history.replaceState({ clinicianHistory: history.key, entry: 0 }, "");
+    if (restored) {
+      const entry = history.entries.get(history.current)!;
+      restoreScroll.current = entry.scroll;
+      applyRoute(entry.route);
+    } else {
+      window.history.replaceState({ clinicianHistory: history.key, entry: 0 }, "");
+      savePortalHistory(storageKey, accountId, history);
+    }
+    const rememberScroll = () => {
+      const previous = history.entries.get(history.current);
+      if (previous && restoreScroll.current === null) previous.scroll = window.scrollY;
+    };
+    const persist = () => {
+      rememberScroll();
+      savePortalHistory(storageKey, accountId, history);
+    };
     const pop = (event: PopStateEvent) => {
       if (event.state?.clinicianHistory !== history.key) return;
       const entry = history.entries.get(event.state.entry);
       if (!entry) return;
-      const previous = history.entries.get(history.current);
-      if (previous && restoreScroll.current === null) previous.scroll = window.scrollY;
+      rememberScroll();
       history.current = event.state.entry;
       restoreScroll.current = entry.scroll;
       setEditor(null);
@@ -455,17 +527,23 @@ export function Portal({
       setReview(null);
       setNotice("");
       applyRoute(entry.route);
+      savePortalHistory(storageKey, accountId, history);
     };
     window.addEventListener("popstate", pop);
+    window.addEventListener("pagehide", persist);
     return () => {
       window.removeEventListener("popstate", pop);
+      window.removeEventListener("pagehide", persist);
       window.history.scrollRestoration = restoration;
       historyRef.current = null;
       restoreScroll.current = null;
       routeRef.current = portalHome;
+      requestId.current++;
+      setDetail(null);
+      setBusy(false);
       setRoute(portalHome);
     };
-  }, [accountId, applyRoute, historyEnabled]);
+  }, [accountId, administration, applyRoute, checking, historyEnabled, storageKey]);
 
   useLayoutEffect(() => {
     const scroll = restoreScroll.current;
@@ -496,7 +574,9 @@ export function Portal({
     const before = routeRef.current;
     const next = { ...before, ...changes };
     if (next.view === before.view && next.patientId === before.patientId && next.tab === before.tab
-      && next.metric === before.metric && next.range === before.range && next.agency === before.agency) return;
+      && next.metric === before.metric && next.range === before.range && next.agency === before.agency
+      && next.calendarWeek === before.calendarWeek && next.inboxFilter === before.inboxFilter
+      && next.conversationId === before.conversationId) return;
     const history = historyRef.current;
     if (history) {
       const previous = history.entries.get(history.current);
@@ -512,6 +592,7 @@ export function Portal({
       const state = { clinicianHistory: history.key, entry };
       if (replace) window.history.replaceState(state, "");
       else window.history.pushState(state, "");
+      savePortalHistory(storageKey, accountId, history);
     }
     restoreScroll.current = replace ? null : 0;
     applyRoute(next);
@@ -657,6 +738,7 @@ export function Portal({
     }
   }
   async function logout() {
+    clearPortalHistory(storageKey);
     requestId.current++;
     listRequestId.current++;
     setDetail(null);
@@ -975,6 +1057,10 @@ export function Portal({
           ) : !detail && view === "inbox" ? (
             <InboxView
               demo={demo}
+              filter={route.inboxFilter}
+              selected={route.conversationId}
+              onFilter={(inboxFilter) => navigate({ inboxFilter }, true)}
+              onSelect={(conversationId) => navigate({ conversationId }, true)}
               authorName={session.name}
               onWaiting={setInboxWaiting}
               onCalendar={() => showView("calendar")}
@@ -983,6 +1069,8 @@ export function Portal({
           ) : !detail && view === "calendar" ? (
             <CalendarView
               demo={demo}
+              selectedWeek={route.calendarWeek}
+              onWeek={(calendarWeek) => navigate({ calendarWeek }, true)}
               onOpenPatient={(p) => open(p.id, "messages")}
             />
           ) : !detail && view === "colleagues" ? (

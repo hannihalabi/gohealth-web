@@ -49,9 +49,14 @@ function demoCalendar(): Calendar {
 }
 
 /** "Kalender": the clinician's own free times, which patients book from the chat, and the bookings. */
-export function CalendarView({ demo, onOpenPatient }: { demo: boolean; onOpenPatient: (p: { id: string; display_name: string }) => void }) {
+export function CalendarView({ demo, onOpenPatient, selectedWeek, onWeek }: {
+  demo: boolean;
+  onOpenPatient: (p: { id: string; display_name: string }) => void;
+  selectedWeek: string | null;
+  onWeek: (week: string) => void;
+}) {
   const today = stockholmDate();
-  const [week, setWeek] = useState(weekStart(today));
+  const week = selectedWeek ?? weekStart(today);
   const [data, setData] = useState<Calendar | null>(demo ? demoCalendar() : null);
   const [date, setDate] = useState(addDays(today, 1));
   const [from, setFrom] = useState("09:00");
@@ -105,7 +110,7 @@ export function CalendarView({ demo, onOpenPatient }: { demo: boolean; onOpenPat
         setNotice(r.added === count ? `${r.added} tider tillagda.` : `${r.added} tider tillagda. ${count - r.added} krockade med tider du redan har.`);
         await load();
       }
-      setWeek(weekStart(date));
+      onWeek(weekStart(date));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -163,11 +168,11 @@ export function CalendarView({ demo, onOpenPatient }: { demo: boolean; onOpenPat
       <div className="cal-layout">
         <div className="panel cal-week">
           <div className="cal-nav">
-            <button className="grid-btn" aria-label="Föregående vecka" onClick={() => setWeek(addDays(week, -7))}><ChevronLeft size={16} /></button>
+            <button className="grid-btn" aria-label="Föregående vecka" onClick={() => onWeek(addDays(week, -7))}><ChevronLeft size={16} /></button>
             <strong>Vecka {weekNo}</strong>
             <span>{dayLabel(days[0]).slice(4)} – {dayLabel(days[6]).slice(4)}</span>
-            <button className="grid-btn" aria-label="Nästa vecka" onClick={() => setWeek(addDays(week, 7))}><ChevronRight size={16} /></button>
-            {week !== weekStart(today) && <button className="link-button" onClick={() => setWeek(weekStart(today))}>Idag</button>}
+            <button className="grid-btn" aria-label="Nästa vecka" onClick={() => onWeek(addDays(week, 7))}><ChevronRight size={16} /></button>
+            {week !== weekStart(today) && <button className="link-button" onClick={() => onWeek(weekStart(today))}>Idag</button>}
             <small>{free} lediga tider denna vecka</small>
           </div>
           <div className="cal-grid">

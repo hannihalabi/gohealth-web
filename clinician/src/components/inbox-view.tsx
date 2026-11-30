@@ -18,7 +18,7 @@ export type InboxConversation = {
   archived_at?: string | null;
 };
 type InboxData = { waiting: number; conversations: InboxConversation[] };
-type Filter = "waiting" | "mine" | "all" | "archived";
+export type InboxFilter = "waiting" | "mine" | "all" | "archived";
 
 async function post(body: unknown) {
   const r = await fetch("/api/clinical", {
@@ -52,7 +52,11 @@ const demoInbox: InboxData = {
 };
 
 /** All patient conversations: the list on the left, the selected chat on the right. */
-export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalendar }: {
+export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalendar, filter, selected, onFilter, onSelect }: {
+  filter: InboxFilter;
+  selected: string | null;
+  onFilter: (filter: InboxFilter) => void;
+  onSelect: (patientId: string | null) => void;
   demo: boolean;
   authorName: string;
   onCalendar?: () => void;
@@ -60,8 +64,6 @@ export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalend
   onWaiting?: (count: number) => void;
 }) {
   const [data, setData] = useState<InboxData | null>(demo ? demoInbox : null);
-  const [filter, setFilter] = useState<Filter>("waiting");
-  const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const marker = useRef<string | null>(null);
@@ -119,8 +121,8 @@ export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalend
 
   useEffect(() => {
     // Keep a chat selected on wide screens: the first row when nothing is chosen yet.
-    if (!selected && rows.length && window.matchMedia("(min-width: 980px)").matches) setSelected(rows[0].patient_id);
-  }, [rows, selected]);
+    if (!selected && rows.length && window.matchMedia("(min-width: 980px)").matches) onSelect(rows[0].patient_id);
+  }, [rows, selected, onSelect]);
 
   return (
     <section className="inbox" aria-label="Inkorg">
@@ -138,7 +140,7 @@ export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalend
         </header>
         <div className="inbox-filters" role="tablist" aria-label="Filter">
           {([["waiting", "Väntar på svar"], ["mine", "Mina"], ["all", "Hela kliniken"], ["archived", "Arkiverade"]] as const).map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={filter === id} className={filter === id ? "active" : ""} onClick={() => setFilter(id)}>
+            <button key={id} role="tab" aria-selected={filter === id} className={filter === id ? "active" : ""} onClick={() => onFilter(id)}>
               {label} <span>{counts[id]}</span>
             </button>
           ))}
@@ -156,7 +158,7 @@ export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalend
             {rows.map((c) => (
               <li key={c.patient_id}>
                 <button className={"inbox-row" + (c.patient_id === selected ? " selected" : "") + (c.waiting > 0 ? " is-waiting" : "")}
-                  onClick={() => setSelected(c.patient_id)}>
+                  onClick={() => onSelect(c.patient_id)}>
                   <span className="inbox-avatar">{initials(c.display_name)}</span>
                   <span className="inbox-main">
                     <span className="inbox-top">
@@ -176,7 +178,7 @@ export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalend
         {current ? (
           <>
             <div className="inbox-chat-head">
-              <button className="inbox-back" onClick={() => setSelected(null)}>← Inkorg</button>
+              <button className="inbox-back" onClick={() => onSelect(null)}>← Inkorg</button>
               <div>
                 <strong>{current.display_name}</strong>
                 <small>{current.identity_label}</small>
