@@ -1,5 +1,5 @@
 "use client";
-import { VitalsWorkspace } from "@/components/vitals-workspace";
+import { VitalsWorkspace, type VitalRange } from "@/components/vitals-workspace";
 import { ClinicianHome } from "@/components/clinician-home";
 import { ClinicianNews } from "@/components/clinician-news";
 import { newsSources, type NewsAgency } from "@/lib/news";
@@ -12,7 +12,7 @@ import { PatientHistory } from "@/components/patient-history";
 import { PatientSearch } from "@/components/patient-search";
 import { RailControls, useRail } from "@/components/rail";
 import { RoleBadge } from "@/components/role-badge";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -94,6 +94,19 @@ const tabs = [
   ["history", "Historik", History],
 ] as const;
 type Tab = (typeof tabs)[number][0];
+type View = "home" | "inbox" | "calendar" | "patients" | "all" | "attest" | "colleagues" | "news";
+type PortalRoute = {
+  view: View;
+  patientId: string | null;
+  tab: Tab;
+  metric: string | null;
+  range: VitalRange;
+  agency: NewsAgency;
+};
+type PortalHistoryEntry = { route: PortalRoute; scroll: number };
+const portalHome: PortalRoute = {
+  view: "home", patientId: null, tab: "overview", metric: null, range: 30, agency: newsSources[0],
+};
 const date = (value: string) =>
   new Date(value).toLocaleDateString("sv-SE", {
     day: "numeric",
@@ -160,8 +173,7 @@ export function Portal({
   const [checking, setChecking] = useState(!demo),
     [patients, setPatients] = useState<Patient[]>(demo ? demoPatients : []),
     [query, setQuery] = useState(""),
-    [detail, setDetail] = useState<PatientDetail | null>(null),
-    [tab, setTab] = useState<Tab>("overview");
+    [detail, setDetail] = useState<PatientDetail | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -172,8 +184,7 @@ export function Portal({
     } | null>(null),
     [publishing, setPublishing] = useState<ClinicalRecord | null>(null);
   const rail = useRail("gohealth.rail.clinical");
-  const [view, setView] = useState<"home" | "inbox" | "calendar" | "patients" | "all" | "attest" | "colleagues" | "news">("home"),
-    [inboxWaiting, setInboxWaiting] = useState(demo ? 1 : 0),
+  const [inboxWaiting, setInboxWaiting] = useState(demo ? 1 : 0),
     [messageCount, setMessageCount] = useState<number | null>(null),
     [consulting, setConsulting] = useState(false),
     [allPatients, setAllPatients] = useState<Patient[] | null>(null),
@@ -182,7 +193,11 @@ export function Portal({
     [attestLoading, setAttestLoading] = useState(false),
     [demoTick, setDemoTick] = useState(0),
     [review, setReview] = useState<{ patientId: string; recordId: string; kind: Kind } | null>(null);
-  const [newsAgency, setNewsAgency] = useState<NewsAgency>(newsSources[0]);
+  const [route, setRoute] = useState(portalHome);
+  const { view, tab, agency: newsAgency } = route;
+  const routeRef = useRef(portalHome);
+  const historyRef = useRef<{ key: string; current: number; next: number; entries: Map<number, PortalHistoryEntry> } | null>(null);
+  const restoreScroll = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const findDirectoryPatients = useCallback((term: string, signal: AbortSignal) =>
     findPatients(term, true, demo, signal), [demo]);
@@ -367,33 +382,150 @@ export function Portal({
     // Opening an item from the queue: jump to its tab and, for doctors, straight into review.
     if (!review || !detail || detail.patient.id !== review.patientId) return;
     const record = detail.records.find((r) => r.id === review.recordId);
-    setTab(review.kind);
     if (record && record.status === "draft" && session?.role === "doctor") setPublishing(record);
     setReview(null);
   }, [review, detail, session]);
-  async function open(patient: Patient, target: Tab = "overview") {
+  const loadPatient = useCallback(async (patientId: string) => {
     const token = ++requestId.current;
     setDetail(null);
     setMessageCount(demo ? 2 : null);
-    // The tab count comes from the unaudited change check, so opening a patient is not logged as reading the chat.
+    // This count does not mark the conversation as read.
     if (!demo)
-      void api("clinical", { action: "messages", op: "poll", patientId: patient.id })
+      void api("clinical", { action: "messages", op: "poll", patientId })
         .then((r) => { if (token === requestId.current) setMessageCount(typeof r?.count === "number" ? r.count : null); })
         .catch(() => undefined);
-    setEditor(null);
-    setTab(target);
     setError("");
     setBusy(true);
     try {
+      const fixture = demo ? [...demoPatients, ...demoOtherPatients].find((patient) => patient.id === patientId) : undefined;
       const data = demo
-        ? demoCache.current.get(patient.id) || demoDetail(patient)
-        : await api("clinical", { action: "patient", patientId: patient.id });
+        ? demoCache.current.get(patientId) ?? (fixture ? demoDetail(fixture) : null)
+        : await api("clinical", { action: "patient", patientId });
       if (token === requestId.current) setDetail(data);
     } catch (e) {
       if (token === requestId.current) setError((e as Error).message);
     } finally {
       if (token === requestId.current) setBusy(false);
     }
+  }, [demo]);
+
+  const applyRoute = useCallback((next: PortalRoute) => {
+    const before = routeRef.current;
+    routeRef.current = next;
+    setRoute(next);
+    if (before.patientId === next.patientId) return;
+    setEditor(null);
+    setPublishing(null);
+    setConsulting(false);
+    if (next.patientId) {
+      void loadPatient(next.patientId);
+    } else {
+      requestId.current++;
+      setDetail(null);
+      setBusy(false);
+      setError("");
+    }
+  }, [loadPatient]);
+
+  const historyEnabled = !checking && !!session && portalSessionReady(session) && session.clinical !== false && !administration;
+  const accountId = session?.userId;
+
+  useEffect(() => {
+    if (!historyEnabled) return;
+    // Keep patient and view data in memory for the current signed-in workspace only.
+    const history = {
+      key: window.crypto.randomUUID(), current: 0, next: 1,
+      entries: new Map<number, PortalHistoryEntry>([[0, { route: routeRef.current, scroll: window.scrollY }]]),
+    };
+    historyRef.current = history;
+    const restoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    window.history.replaceState({ clinicianHistory: history.key, entry: 0 }, "");
+    const pop = (event: PopStateEvent) => {
+      if (event.state?.clinicianHistory !== history.key) return;
+      const entry = history.entries.get(event.state.entry);
+      if (!entry) return;
+      const previous = history.entries.get(history.current);
+      if (previous && restoreScroll.current === null) previous.scroll = window.scrollY;
+      history.current = event.state.entry;
+      restoreScroll.current = entry.scroll;
+      setEditor(null);
+      setPublishing(null);
+      setConsulting(false);
+      setReview(null);
+      setNotice("");
+      applyRoute(entry.route);
+    };
+    window.addEventListener("popstate", pop);
+    return () => {
+      window.removeEventListener("popstate", pop);
+      window.history.scrollRestoration = restoration;
+      historyRef.current = null;
+      restoreScroll.current = null;
+      routeRef.current = portalHome;
+      setRoute(portalHome);
+    };
+  }, [accountId, applyRoute, historyEnabled]);
+
+  useLayoutEffect(() => {
+    const scroll = restoreScroll.current;
+    if (scroll === null || (route.patientId && detail?.patient.id !== route.patientId && busy)) return;
+    restoreScroll.current = null;
+    window.scrollTo({ top: scroll, behavior: "instant" });
+    if (window.scrollY >= scroll - 1) return;
+    const main = document.querySelector("main.content");
+    if (!main) return;
+    const observer = new ResizeObserver(() => {
+      window.scrollTo({ top: scroll, behavior: "instant" });
+      if (window.scrollY >= scroll - 1) stop();
+    });
+    const timer = window.setTimeout(stop, 2500);
+    function stop() {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchstart", stop);
+    }
+    observer.observe(main);
+    window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("touchstart", stop, { passive: true });
+    return stop;
+  }, [route, detail?.patient.id, busy]);
+
+  function navigate(changes: Partial<PortalRoute>, replace = false) {
+    const before = routeRef.current;
+    const next = { ...before, ...changes };
+    if (next.view === before.view && next.patientId === before.patientId && next.tab === before.tab
+      && next.metric === before.metric && next.range === before.range && next.agency === before.agency) return;
+    const history = historyRef.current;
+    if (history) {
+      const previous = history.entries.get(history.current);
+      if (previous) previous.scroll = window.scrollY;
+      const entry = replace ? history.current : history.next++;
+      if (!replace) {
+        for (const index of history.entries.keys()) {
+          if (index > history.current) history.entries.delete(index);
+        }
+      }
+      history.entries.set(entry, { route: next, scroll: window.scrollY });
+      history.current = entry;
+      const state = { clinicianHistory: history.key, entry };
+      if (replace) window.history.replaceState(state, "");
+      else window.history.pushState(state, "");
+    }
+    restoreScroll.current = replace ? null : 0;
+    applyRoute(next);
+  }
+
+  function setTab(target: Tab) {
+    if (routeRef.current.tab !== target) navigate({ tab: target, metric: null, range: 30 });
+  }
+
+  function open(patientId: string, target: Tab = "overview") {
+    const retry = routeRef.current.patientId === patientId && !detail && !busy;
+    setEditor(null);
+    navigate({ patientId, tab: target, metric: null, range: 30 });
+    if (retry) void loadPatient(patientId);
   }
   async function reload(patientId: string, token: number) {
     if (token !== requestId.current) return;
@@ -598,13 +730,9 @@ export function Portal({
       />
     );
   const rows = view === "all" ? (allPatients ?? []) : patients;
-  const closeDetail = () => {
-    requestId.current++;
-    setDetail(null);
-    setEditor(null);
-    setPublishing(null);
-    setBusy(false);
-  };
+  const showView = (target: View, agency = routeRef.current.agency) =>
+    navigate({ view: target, patientId: null, tab: "overview", metric: null, range: 30, agency });
+  const closeDetail = () => showView(routeRef.current.view);
   const records = detail?.records.filter((x) => !x.superseded_at) || [],
     tabCount: Partial<Record<Tab, number | null>> = {
       lab: records.filter((x) => x.kind === "lab").length,
@@ -636,7 +764,7 @@ export function Portal({
           onOpen={(patient) => {
             setPublishing(null);
             setReview(null);
-            void open(patient);
+            open(patient.id);
           }} />
         <div className="topbar-user">
           <span className="topbar-user-label">Inloggad som:</span>
@@ -657,8 +785,7 @@ export function Portal({
             aria-label="Översikt"
             onClick={() => {
               rail.navClick((view === "home") && !detail);
-              setView("home");
-              closeDetail();
+              showView("home");
             }}
           >
             <LayoutDashboard size={17} />
@@ -669,8 +796,7 @@ export function Portal({
             aria-label={`Inkorg (${inboxWaiting} väntar på svar)`}
             onClick={() => {
               rail.navClick((view === "inbox") && !detail);
-              setView("inbox");
-              closeDetail();
+              showView("inbox");
             }}
           >
             <Inbox size={17} />
@@ -682,8 +808,7 @@ export function Portal({
             aria-label="Kalender"
             onClick={() => {
               rail.navClick((view === "calendar") && !detail);
-              setView("calendar");
-              closeDetail();
+              showView("calendar");
             }}
           >
             <CalendarDays size={17} />
@@ -694,9 +819,8 @@ export function Portal({
             aria-label={`Patienter (${patients.length} egna)`}
             onClick={() => {
               rail.navClick((view === "patients" || view === "all") && !detail);
-              if (view !== "patients" && view !== "all") setView("patients");
               setQuery("");
-              closeDetail();
+              showView(view === "all" ? "all" : "patients");
             }}
           >
             <Users size={17} />
@@ -708,8 +832,7 @@ export function Portal({
             aria-label={`Attestering (${attest?.length ?? 0})`}
             onClick={() => {
               rail.navClick((view === "attest") && !detail);
-              setView("attest");
-              closeDetail();
+              showView("attest");
               void loadAttest();
             }}
           >
@@ -722,8 +845,7 @@ export function Portal({
             aria-label="Kollegor"
             onClick={() => {
               rail.navClick((view === "colleagues") && !detail);
-              setView("colleagues");
-              closeDetail();
+              showView("colleagues");
             }}
           >
             <Contact size={17} />
@@ -734,9 +856,8 @@ export function Portal({
             aria-label="Nyheter"
             onClick={() => {
               rail.navClick(view === "news" && !detail);
+              showView("news");
               if (view !== "news" || detail) window.scrollTo(0, 0);
-              setView("news");
-              closeDetail();
             }}
           >
             <Newspaper size={17} />
@@ -789,7 +910,7 @@ export function Portal({
                       <button key={agency.id} id={`clinician-news-tab-${agency.id}`} type="button" role="tab"
                         aria-selected={selected} aria-controls={selected ? "clinician-news-panel" : undefined}
                         tabIndex={current ? 0 : -1} className={selected ? "active" : ""}
-                        onClick={() => { setNewsAgency(agency); closeDetail(); }}
+                        onClick={() => showView("news", agency)}
                         onKeyDown={(event) => {
                           const last = newsSources.length - 1;
                           const nextIndex = event.key === "ArrowLeft" ? (index + last) % newsSources.length
@@ -810,8 +931,8 @@ export function Portal({
                   ([["patients", "Mina patienter", Users, patients.length], ["all", "Alla patienter", UsersRound, allPatients?.length]] as const).map(([id, label, Icon, count]) => (
                     <button key={id} role="tab" aria-selected={!detail && view === id} className={!detail && view === id ? "active" : ""}
                       onClick={() => {
-                        if (view !== id) { setView(id); setQuery(""); }
-                        closeDetail();
+                        if (view !== id) setQuery("");
+                        showView(id);
                       }}>
                       <Icon size={15} />
                       {label}
@@ -844,34 +965,25 @@ export function Portal({
               demo={demo}
               name={session.name}
               demoData={demoHome()}
-              onOpenPatient={(p, target) => {
-                const known = [...demoPatients, ...demoOtherPatients, ...patients, ...(allPatients ?? [])].find((x) => x.id === p.id);
-                void open(known ?? { id: p.id, display_name: p.display_name, identity_label: "", identity_verified: true, last_sync_at: null }, target);
-              }}
+              onOpenPatient={(p, target) => open(p.id, target)}
               onAttest={() => {
-                setView("attest");
+                showView("attest");
                 void loadAttest();
               }}
-              onCalendar={() => setView("calendar")}
+              onCalendar={() => showView("calendar")}
             />
           ) : !detail && view === "inbox" ? (
             <InboxView
               demo={demo}
               authorName={session.name}
               onWaiting={setInboxWaiting}
-              onCalendar={() => setView("calendar")}
-              onOpenPatient={(p) => {
-                const known = [...demoPatients, ...demoOtherPatients, ...patients, ...(allPatients ?? [])].find((x) => x.id === p.id);
-                void open(known ?? { id: p.id, display_name: p.display_name, identity_label: "", identity_verified: true, last_sync_at: null });
-              }}
+              onCalendar={() => showView("calendar")}
+              onOpenPatient={(p) => open(p.id)}
             />
           ) : !detail && view === "calendar" ? (
             <CalendarView
               demo={demo}
-              onOpenPatient={(p) => {
-                const known = [...demoPatients, ...demoOtherPatients, ...patients, ...(allPatients ?? [])].find((x) => x.id === p.id);
-                void open(known ?? { id: p.id, display_name: p.display_name, identity_label: "", identity_verified: true, last_sync_at: null }, "messages");
-              }}
+              onOpenPatient={(p) => open(p.id, "messages")}
             />
           ) : !detail && view === "colleagues" ? (
             <ColleaguesView demo={demo} />
@@ -886,13 +998,7 @@ export function Portal({
               onRefresh={() => void loadAttest()}
               onReview={(item) => {
                 setReview({ patientId: item.patient_id, recordId: item.id, kind: item.kind });
-                void open({
-                  id: item.patient_id,
-                  display_name: item.display_name,
-                  identity_label: item.identity_label,
-                  identity_verified: item.identity_verified,
-                  last_sync_at: null,
-                });
+                open(item.patient_id, item.kind);
               }}
             />
           ) : !detail ? (
@@ -932,9 +1038,9 @@ export function Portal({
                   </thead>
                   <tbody>
                     {rows.map((p) => (
-                      <tr key={p.id} className={patientLocked(p) ? "is-locked" : ""} title={patientLocked(p) ? "Patienten behöver vara tilldelad dig för att journalen ska kunna öppnas" : undefined} onClick={() => !patientLocked(p) && open(p)}>
+                      <tr key={p.id} className={patientLocked(p) ? "is-locked" : ""} title={patientLocked(p) ? "Patienten behöver vara tilldelad dig för att journalen ska kunna öppnas" : undefined} onClick={() => !patientLocked(p) && open(p.id)}>
                         <td>
-                          <button className="patient-link" disabled={patientLocked(p)} onClick={(e) => { e.stopPropagation(); void open(p); }}>
+                          <button className="patient-link" disabled={patientLocked(p)} onClick={(e) => { e.stopPropagation(); open(p.id); }}>
                             <span className="patient-avatar">{initialsOf(p.display_name)}</span>
                             <strong>{p.display_name}</strong>
                           </button>
@@ -1158,8 +1264,7 @@ export function Portal({
                   authorName={session.name}
                   onCount={setMessageCount}
                   onCalendar={() => {
-                    setView("calendar");
-                    closeDetail();
+                    showView("calendar");
                   }}
                 />
               ) : tab === "history" ? (
@@ -1174,6 +1279,9 @@ export function Portal({
                 />
               ) : tab === "vitals" ? (
                 <VitalsWorkspace key={detail.patient.id} detail={detail} demo={demo}
+                  range={route.range} selected={route.metric}
+                  onRange={(range) => navigate({ range }, true)}
+                  onSelect={(metric) => navigate({ metric })}
                   onRefresh={() => reload(detail.patient.id, requestId.current)} />
               ) : (
                 <section className="panel">

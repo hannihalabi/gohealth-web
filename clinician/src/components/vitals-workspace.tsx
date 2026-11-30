@@ -93,7 +93,8 @@ const ranges = [
   { value: 365, label: "1 år" },
   { value: "all", label: "Allt" },
 ] as const;
-type Range = (typeof ranges)[number]["value"];
+export type VitalRange = (typeof ranges)[number]["value"];
+type Range = VitalRange;
 type LongKey = "year" | "all";
 
 /** What a tile or detail view draws for the chosen period. */
@@ -112,7 +113,15 @@ function rangeText(range: Range) {
   return range === "all" ? "all historik" : range === 365 ? "1 år" : `${range} dagar`;
 }
 
-export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDetail; demo: boolean; onRefresh: () => Promise<void> }) {
+export function VitalsWorkspace({ detail, demo, onRefresh, range, selected, onRange, onSelect }: {
+  detail: PatientDetail;
+  demo: boolean;
+  onRefresh: () => Promise<void>;
+  range: VitalRange;
+  selected: string | null;
+  onRange: (range: VitalRange) => void;
+  onSelect: (metric: string | null) => void;
+}) {
   const [overview, setOverview] = useState<VitalsOverview | null>(null);
   const [trend, setTrend] = useState<TrendResponse | null>(null);
   const [long, setLong] = useState<Record<LongKey, TrendResponse | null>>({ year: null, all: null });
@@ -125,8 +134,6 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
   const [pollVersion, setPollVersion] = useState(0);
   const [finishedFetch, setFinishedFetch] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [range, setRange] = useState<Range>(30);
-  const [selected, setSelected] = useState<string | null>(null);
   const patientRef = useRef(detail.patient.id);
   const manualKey = useRef("");
   const fetching = useRef(true);
@@ -309,7 +316,7 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
         <div className="vt-tools">
           <div className="vt-range" role="group" aria-label="Period">
             {ranges.map((r) => (
-              <button key={r.value} className={r.value === range ? "active" : ""} aria-pressed={r.value === range} onClick={() => setRange(r.value)}>
+              <button key={r.value} className={r.value === range ? "active" : ""} aria-pressed={r.value === range} onClick={() => onRange(r.value)}>
                 {r.label}
               </button>
             ))}
@@ -338,7 +345,7 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
               <div className="vt-grid">
                 {g.metrics.map((m) => (
                   <MetricTile key={m.kind} metric={m} view={resolve(m.kind)} daily={seriesFor(trend?.series ?? [], m.kind)} demo={demo}
-                    night={m.kind === "sleep" ? overview.sleep_night : null} onOpen={() => setSelected(m.kind)} />
+                    night={m.kind === "sleep" ? overview.sleep_night : null} onOpen={() => onSelect(m.kind)} />
                 ))}
               </div>
             </div>
@@ -370,8 +377,8 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
           demo={demo}
           initial={detail.vitals.filter((v) => v.kind === selectedMetric.kind)}
           night={selectedMetric.kind === "sleep" ? overview.sleep_night : null}
-          onBack={() => setSelected(null)}
-          onSelect={setSelected}
+          onBack={() => onSelect(null)}
+          onSelect={onSelect}
         />
       )}
       <p className="vt-foot">
