@@ -1,8 +1,5 @@
 .lab-records { min-width: 0; }
 .lab-records > .panel-heading { margin-bottom: 10px; }
-.lab-organ-view { margin: 0 0 8px; }
-.lab-organ-view > summary { cursor: pointer; color: var(--plum); font-size: 13px; font-weight: 650; padding: 5px 0; }
-.lab-organ-view .lb { margin-top: 8px; }
 .record-lab { padding: 10px 0; }
 .record-lab .record-top { align-items: center; gap: 6px 12px; }
 .record-lab .record-top > div { min-width: 0; }

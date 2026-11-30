@@ -1437,10 +1437,7 @@ export function Portal({
                     </div>
                   )}
                   {tab === "lab" && (
-                    <details className="lab-organ-view">
-                      <summary>Blodprover per organ</summary>
-                      <LabBody records={detail.records} identity={detail.patient.identity_label} />
-                    </details>
+                    <LabBody records={detail.records} identity={detail.patient.identity_label} />
                   )}
                   {tab === "imaging" ? (
                     <ImagingWorkspace
