@@ -1,10 +1,10 @@
 /** Public news feeds shown in the clinician news view. Fetched server-side; links are limited to each agency's own site. */
 export const newsSources = [
   {
-    id: "fhm",
-    name: "Folkhälsomyndigheten",
-    url: "https://www.folkhalsomyndigheten.se/nyheter-och-press/nyhetsarkiv/?syndication=rss",
-    home: "https://www.folkhalsomyndigheten.se/nyheter-och-press/nyhetsarkiv/",
+    id: "sos",
+    name: "Socialstyrelsen",
+    url: "https://www.socialstyrelsen.se/om-socialstyrelsen/pressrum/press/RssFeed/?url=https://www.socialstyrelsen.se/om-socialstyrelsen/pressrum/press/",
+    home: "https://www.socialstyrelsen.se/om-socialstyrelsen/pressrum/press/",
   },
   {
     id: "lv",
@@ -13,13 +13,14 @@ export const newsSources = [
     home: "https://www.lakemedelsverket.se/sv/nyheter",
   },
   {
-    id: "sos",
-    name: "Socialstyrelsen",
-    url: "https://www.socialstyrelsen.se/om-socialstyrelsen/pressrum/press/RssFeed/?url=https://www.socialstyrelsen.se/om-socialstyrelsen/pressrum/press/",
-    home: "https://www.socialstyrelsen.se/om-socialstyrelsen/pressrum/press/",
+    id: "fhm",
+    name: "Folkhälsomyndigheten",
+    url: "https://www.folkhalsomyndigheten.se/nyheter-och-press/nyhetsarkiv/?syndication=rss",
+    home: "https://www.folkhalsomyndigheten.se/nyheter-och-press/nyhetsarkiv/",
   },
 ] as const;
 
+export type NewsAgency = (typeof newsSources)[number];
 export type NewsItem = { title: string; link: string; date: string | null };
 export type NewsSource = { source: string; name: string; home: string; ok: boolean; items: NewsItem[] };
 

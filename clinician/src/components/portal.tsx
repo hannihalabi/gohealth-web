@@ -2,6 +2,7 @@
 import { VitalsWorkspace } from "@/components/vitals-workspace";
 import { ClinicianHome } from "@/components/clinician-home";
 import { ClinicianNews } from "@/components/clinician-news";
+import { newsSources, type NewsAgency } from "@/lib/news";
 import { ConsultDialog } from "@/components/consult-dialog";
 import { PatientMessages } from "@/components/patient-messages";
 import { InboxView } from "@/components/inbox-view";
@@ -167,6 +168,7 @@ export function Portal({
     [attestLoading, setAttestLoading] = useState(false),
     [demoTick, setDemoTick] = useState(0),
     [review, setReview] = useState<{ patientId: string; recordId: string; kind: Kind } | null>(null);
+  const [newsAgency, setNewsAgency] = useState<NewsAgency>(newsSources[0]);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -788,8 +790,32 @@ export function Portal({
               </button>
             </div>
           )}
-              <div className="wb-tabs" role="tablist" aria-label="Öppna vyer">
-                {view === "patients" || view === "all" ? (
+              <div className={view === "news" ? "wb-tabs wb-news-tabs" : "wb-tabs"} role="tablist" aria-label={view === "news" ? "Nyhetskällor" : "Öppna vyer"}>
+                {view === "news" ? (
+                  newsSources.map((agency, index) => {
+                    const current = agency.id === newsAgency.id;
+                    const selected = current && !detail;
+                    return (
+                      <button key={agency.id} id={`clinician-news-tab-${agency.id}`} type="button" role="tab"
+                        aria-selected={selected} aria-controls={selected ? "clinician-news-panel" : undefined}
+                        tabIndex={current ? 0 : -1} className={selected ? "active" : ""}
+                        onClick={() => { setNewsAgency(agency); closeDetail(); }}
+                        onKeyDown={(event) => {
+                          const last = newsSources.length - 1;
+                          const nextIndex = event.key === "ArrowLeft" ? (index + last) % newsSources.length
+                            : event.key === "ArrowRight" ? (index + 1) % newsSources.length
+                            : event.key === "Home" ? 0 : event.key === "End" ? last : null;
+                          if (nextIndex === null) return;
+                          event.preventDefault();
+                          const nextTab = document.getElementById(`clinician-news-tab-${newsSources[nextIndex].id}`);
+                          nextTab?.focus();
+                          nextTab?.click();
+                        }}>
+                        {agency.name}
+                      </button>
+                    );
+                  })
+                ) : view === "patients" || view === "all" ? (
                   // Patienter: my own patients and the whole clinic as two tabs.
                   ([["patients", "Mina patienter", Users, patients.length], ["all", "Alla patienter", UsersRound, allPatients?.length]] as const).map(([id, label, Icon, count]) => (
                     <button key={id} role="tab" aria-selected={!detail && view === id} className={!detail && view === id ? "active" : ""}
@@ -809,8 +835,8 @@ export function Portal({
                     className={!detail ? "active" : ""}
                     onClick={closeDetail}
                   >
-                    {view === "home" ? <LayoutDashboard size={15} /> : view === "inbox" ? <Inbox size={15} /> : view === "calendar" ? <CalendarDays size={15} /> : view === "colleagues" ? <Contact size={15} /> : view === "news" ? <Newspaper size={15} /> : <ClipboardCheck size={15} />}
-                    {view === "home" ? "Översikt" : view === "inbox" ? "Inkorg" : view === "calendar" ? "Kalender" : view === "colleagues" ? "Kollegor" : view === "news" ? "Nyheter" : "Attestering"}
+                    {view === "home" ? <LayoutDashboard size={15} /> : view === "inbox" ? <Inbox size={15} /> : view === "calendar" ? <CalendarDays size={15} /> : view === "colleagues" ? <Contact size={15} /> : <ClipboardCheck size={15} />}
+                    {view === "home" ? "Översikt" : view === "inbox" ? "Inkorg" : view === "calendar" ? "Kalender" : view === "colleagues" ? "Kollegor" : "Attestering"}
                   </button>
                 )}
                 {detail && (
@@ -860,7 +886,7 @@ export function Portal({
           ) : !detail && view === "colleagues" ? (
             <ColleaguesView demo={demo} />
           ) : !detail && view === "news" ? (
-            <ClinicianNews />
+            <ClinicianNews agency={newsAgency} />
           ) : !detail && view === "attest" ? (
             <AttestationGrid
               items={attest}

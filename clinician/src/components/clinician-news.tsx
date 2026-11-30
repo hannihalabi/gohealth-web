@@ -1,15 +1,13 @@
 "use client";
 import { ExternalLink, Newspaper } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { NewsSource } from "@/lib/news";
+import type { NewsAgency, NewsSource } from "@/lib/news";
 import "./clinician-home.css";
 
 const dateFormatter = new Intl.DateTimeFormat("sv-SE", { day: "numeric", month: "short", timeZone: "Europe/Stockholm" });
-const filters = [["all", "Alla"], ["fhm", "FHM"], ["lv", "Läkemedelsverket"], ["sos", "Socialstyrelsen"]] as const;
 
-export function ClinicianNews() {
+export function ClinicianNews({ agency }: { agency: NewsAgency }) {
   const [news, setNews] = useState<NewsSource[] | null>(null);
-  const [source, setSource] = useState<(typeof filters)[number][0]>("all");
 
   useEffect(() => {
     const request = new AbortController();
@@ -20,42 +18,35 @@ export function ClinicianNews() {
     return () => request.abort();
   }, []);
 
-  const items = news
-    ?.filter((feed) => source === "all" || feed.source === source)
-    .flatMap((feed) => feed.items.map((item) => ({ ...item, source: feed.source, name: feed.name })))
-    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
-    .slice(0, source === "all" ? 8 : 6);
+  const feed = news?.find((source) => source.source === agency.id);
 
   return (
-    <section className="home-card clinician-news" aria-labelledby="clinician-news-title">
+    <section className="home-card clinician-news" id="clinician-news-panel" role="tabpanel"
+      aria-labelledby={`clinician-news-tab-${agency.id}`} tabIndex={0}>
       <header>
         <span className="home-card-icon"><Newspaper size={18} aria-hidden="true" /></span>
         <div>
-          <h1 id="clinician-news-title">Nyheter från myndigheter</h1>
-          <p>Folkhälsomyndigheten, Läkemedelsverket och Socialstyrelsen</p>
+          <h1>Nyheter från {agency.name}</h1>
         </div>
       </header>
-      <div className="home-tabs" role="group" aria-label="Nyhetskälla">
-        {filters.map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={source === id} className={source === id ? "active" : ""} onClick={() => setSource(id)}>{label}</button>
-        ))}
-      </div>
-      {!news ? <p className="home-empty" role="status">Hämtar nyheter…</p> : !items?.length ? (
-        <p className="home-empty" role="status">{news.some((s) => s.ok) ? "Inga nyheter från den här källan just nu." : "Nyheterna kunde inte hämtas just nu."}</p>
+      {!news ? (
+        <p className="home-empty" role="status">Hämtar nyheter…</p>
+      ) : !feed?.ok ? (
+        <p className="home-empty" role="status">Nyheterna från {agency.name} kunde inte hämtas just nu.</p>
+      ) : !feed.items.length ? (
+        <p className="home-empty" role="status">Inga nyheter från {agency.name} just nu.</p>
       ) : (
         <ul className="home-news">
-          {items.map((n) => (
-            <li key={n.source + n.link + n.title}>
-              <a href={n.link} target="_blank" rel="noopener noreferrer">
-                <span className={"home-source " + n.source}>{n.name}</span>
-                <strong>{n.title}</strong>
-                <small>{n.date && dateFormatter.format(new Date(n.date))} <ExternalLink size={12} /></small>
+          {feed.items.map((item) => (
+            <li key={item.link + item.title}>
+              <a href={item.link} target="_blank" rel="noopener noreferrer">
+                <strong>{item.title}</strong>
+                <small>{item.date && <time dateTime={item.date}>{dateFormatter.format(new Date(item.date))}</time>} <ExternalLink size={12} aria-hidden="true" /></small>
               </a>
             </li>
           ))}
         </ul>
       )}
-      {news?.some((s) => !s.ok) && <p className="home-foot">Kunde inte nå {news.filter((s) => !s.ok).map((s) => s.name).join(", ")}.</p>}
     </section>
   );
 }

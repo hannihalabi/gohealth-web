@@ -29,17 +29,10 @@
 .home-notes strong { font-size: 13.5px; }
 .home-notes p { margin: 4px 0 6px; font-size: 13px; white-space: pre-line; }
 .home-notes small { color: var(--muted); font-size: 11.5px; }
-.home-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
-.home-tabs button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
-.home-tabs button.active { background: #f5eff5; border-color: #e5d3e2; color: var(--plum); font-weight: 600; }
 .home-news a { display: grid; gap: 3px; padding: 10px 4px; color: var(--ink); text-decoration: none; border-radius: 8px; }
 .home-news a:hover { background: #faf7fa; }
 .home-news strong { font-size: 13px; font-weight: 600; }
 .home-news small { color: var(--muted); font-size: 11.5px; display: inline-flex; gap: 4px; align-items: center; }
-.home-source { font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: #5b6b8a; }
-.home-source.fhm { color: #1f6f8b; }
-.home-source.lv { color: #7a4b9a; }
-.home-source.sos { color: #2f6b4f; }
 .home-consult { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .home-consult + .home-consult { margin-top: 10px; }
 .home-consult.is-new { border-color: #e5bfd2; background: #fdf8fb; }
