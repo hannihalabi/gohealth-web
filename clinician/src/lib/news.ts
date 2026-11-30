@@ -1,4 +1,4 @@
-/** Public news feeds shown on the clinician start page. Fetched server-side; links are limited to each agency's own site. */
+/** Public news feeds shown in the clinician news view. Fetched server-side; links are limited to each agency's own site. */
 export const newsSources = [
   {
     id: "fhm",

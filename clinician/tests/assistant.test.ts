@@ -33,10 +33,23 @@ test("meetings, urgent values, reviews and drafts become lines and focus chips",
   };
   const b = buildBriefing(data, "Hanni Halabi", now);
   assert.equal(b.mood, "alert");
-  assert.match(b.lines[0], /^Du har 1 möte idag: 10:20 Alex \(videosamtal\)\.$/);
+  assert.match(b.lines[0], /^Du har 1 möte kvar idag: 10:20 Alex \(videosamtal\)\.$/);
   assert.ok(b.lines.some((l) => l.includes("Alex (låg syremättnad)")));
   assert.ok(b.lines.some((l) => l.startsWith("1 provsvar utanför referens och 1 avvikande trend väntar")));
-  assert.deepEqual(b.focus.map((f) => [f.target, f.count]), [["agenda", 1], ["review", 2], ["drafts", 1], ["messages", 1]]);
+  assert.ok(b.lines.every((line) => !line.includes("inkorgen")));
+  assert.deepEqual(b.focus.map((f) => [f.target, f.count]), [["agenda", 1], ["review", 2], ["drafts", 1]]);
+});
+
+test("finished appointments stay out of the briefing while sync issues and staff notices appear", () => {
+  const data: HomeData = {
+    ...empty,
+    agenda: [{ id: "past", patient_id: "p", display_name: "Klar", visit_type: "phone", starts_at: "2026-11-25T07:00:00Z", ends_at: "2026-11-25T07:30:00Z" }],
+    deviations: [{ patient_id: "p", display_name: "Alex", rule: "sync", severity: "info", title: "Ingen datasynk", detail: "", at: null }],
+    announcements: [{ id: "a", title: "Personalmöte", body: "Ändrad tid", created_at: "2026-11-25T07:00:00Z", author: "Admin" }],
+  };
+  const briefing = buildBriefing(data, "Sofia", now);
+  assert.deepEqual(briefing.focus.map((item) => item.target), ["deviations", "announcements"]);
+  assert.equal(briefing.lines.length, 2);
 });
 
 test("follow-ups due within a week or never held, unless booked", () => {

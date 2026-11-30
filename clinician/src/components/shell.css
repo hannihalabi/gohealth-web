@@ -24,6 +24,9 @@ select.admin-org { padding: 6px 8px; border-radius: 8px; border: 1px solid var(-
 @media (max-width: 900px) {
   :is(.administration-workspace,.clinical-workspace) .admin-rail { inset: var(--topbar) 0 auto 0; width: 100%; height: 46px; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   :is(.administration-workspace,.clinical-workspace) .admin-rail nav { display: flex; }
+  .clinical-workspace .sidebar.admin-rail { position: fixed; min-height: 0; height: 46px; overflow: hidden; }
+  .clinical-workspace #clinical-navigation { display: flex; flex-wrap: nowrap; margin: 0; overflow-x: auto; scrollbar-width: thin; }
+  .clinical-workspace #clinical-navigation .nav-item { flex: 0 0 auto; }
   :is(.administration-workspace,.clinical-workspace) .admin-rail .nav-item { width: auto; white-space: nowrap; padding: 6px 12px; }
   :is(.administration-workspace,.clinical-workspace) .main-shell { margin-left: 0; width: 100%; padding-top: calc(var(--topbar) + 46px); }
   :is(.administration-workspace,.clinical-workspace) .content { padding: 16px; }

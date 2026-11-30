@@ -1,9 +1,9 @@
 // The start page assistant: a short spoken summary of the day, built from the overview data in the portal.
 // No external AI service is called and nothing leaves the system.
-import type { HomeData, HomeFollowup } from "./clinician-home";
+import type { HomeData, HomeDeviation, HomeFollowup } from "./clinician-home";
 
 export type Mood = "calm" | "busy" | "alert";
-export type FocusTarget = "deviations" | "review" | "drafts" | "messages" | "consultations" | "followups" | "agenda";
+export type FocusTarget = "deviations" | "review" | "drafts" | "consultations" | "followups" | "agenda" | "announcements";
 export type Focus = { target: FocusTarget; label: string; count: number; tone: "alert" | "warn" | "calm" };
 export type Briefing = { greeting: string; mood: Mood; lines: string[]; focus: Focus[] };
 
@@ -33,6 +33,10 @@ export function followupsDue(followups: HomeFollowup[] = [], now = new Date()) {
   }));
 }
 
+export function deviationCategory(deviation: HomeDeviation): NonNullable<HomeDeviation["category"]> {
+  return deviation.category ?? (deviation.rule === "lab" ? "lab" : deviation.rule === "sync" ? "sync" : "vitals");
+}
+
 export function buildBriefing(data: HomeData, name: string, now = new Date()): Briefing {
   const first = name.replace(/\s*\(.*\)\s*$/, "").split(/\s+/)[0] || name;
   const greeting = `${greetingFor(now)}, ${first}`;
@@ -40,16 +44,16 @@ export function buildBriefing(data: HomeData, name: string, now = new Date()): B
   const focus: Focus[] = [];
   const today = dayKey(now);
 
-  const meetings = (data.agenda ?? []).filter((m) => dayKey(new Date(m.starts_at)) === today);
+  const meetings = (data.agenda ?? []).filter((m) => dayKey(new Date(m.starts_at)) === today && new Date(m.ends_at) > now);
   const upcoming = (data.agenda ?? []).filter((m) => new Date(m.ends_at) > now);
   if (meetings.length) {
-    const left = meetings.filter((m) => new Date(m.ends_at) > now);
-    lines.push(`Du har ${plural(meetings.length, "möte", "möten")} idag${left.length && left.length < meetings.length ? `, ${left.length} kvar` : ""}: `
+    lines.push(`Du har ${plural(meetings.length, "möte", "möten")} kvar idag: `
       + meetings.slice(0, 3).map((m) => `${clock(m.starts_at)} ${m.display_name} (${visit[m.visit_type] ?? m.visit_type})`).join(", ")
       + (meetings.length > 3 ? " med flera." : "."));
     focus.push({ target: "agenda", label: "Dagens möten", count: meetings.length, tone: "calm" });
   } else if (upcoming.length) {
-    lines.push(`Inga möten idag. Nästa är ${dayText(upcoming[0].starts_at)} ${clock(upcoming[0].starts_at)} med ${upcoming[0].display_name}.`);
+    lines.push(`Ditt nästa möte är ${dayText(upcoming[0].starts_at)} ${clock(upcoming[0].starts_at)} med ${upcoming[0].display_name}.`);
+    focus.push({ target: "agenda", label: "Nästa möte", count: 1, tone: "calm" });
   }
 
   const deviations = data.deviations ?? [];
@@ -57,9 +61,9 @@ export function buildBriefing(data: HomeData, name: string, now = new Date()): B
   if (high.length) {
     lines.push(`Viktigast först: ${list(high.map((d) => `${d.display_name} (${d.title.toLowerCase()})`))}.`);
   }
-  const toReview = deviations.filter((d) => !d.reviewed_at && d.category !== "sync");
-  const labs = toReview.filter((d) => d.category === "lab");
-  const vitals = toReview.filter((d) => d.category === "vitals");
+  const toReview = deviations.filter((d) => !d.reviewed_at && deviationCategory(d) !== "sync");
+  const labs = toReview.filter((d) => deviationCategory(d) === "lab");
+  const vitals = toReview.filter((d) => deviationCategory(d) === "vitals");
   if (toReview.length) {
     const parts = [labs.length && plural(labs.length, "provsvar utanför referens", "provsvar utanför referens"),
       vitals.length && plural(vitals.length, "avvikande trend", "avvikande trender")].filter(Boolean);
@@ -67,7 +71,7 @@ export function buildBriefing(data: HomeData, name: string, now = new Date()): B
     focus.push({ target: "review", label: "Att granska", count: toReview.length, tone: high.length ? "alert" : "warn" });
   }
 
-  const drafts = data.unsigned?.length ?? 0;
+  const drafts = data.counts.unsigned;
   if (drafts) {
     lines.push(`${plural(drafts, "utkast är", "utkast är")} inte publicerade till patientappen än.`);
     focus.push({ target: "drafts", label: "Ej publicerade", count: drafts, tone: "warn" });
@@ -80,22 +84,24 @@ export function buildBriefing(data: HomeData, name: string, now = new Date()): B
     focus.push({ target: "followups", label: "Uppföljning", count: due.length, tone: late ? "warn" : "calm" });
   }
 
-  const messages = data.counts.messages ?? 0;
-  if (messages) {
-    lines.push(`${plural(messages, "patient väntar", "patienter väntar")} på svar i inkorgen.`);
-    focus.push({ target: "messages", label: "Meddelanden", count: messages, tone: "warn" });
-  }
   if (data.counts.consultations) {
     lines.push(`En kollega väntar på ditt svar på ${plural(data.counts.consultations, "konsultation", "konsultationer")}.`);
     focus.push({ target: "consultations", label: "Konsultationer", count: data.counts.consultations, tone: "warn" });
   }
-  const syncs = deviations.filter((d) => d.category === "sync").length;
-  if (syncs) focus.push({ target: "deviations", label: "Ingen datasynk", count: syncs, tone: "calm" });
+  const syncs = deviations.filter((d) => deviationCategory(d) === "sync" && !d.reviewed_at).length;
+  if (syncs) {
+    lines.push(`${plural(syncs, "patient har", "patienter har")} utebliven datasynk.`);
+    focus.push({ target: "deviations", label: "Ingen datasynk", count: syncs, tone: "calm" });
+  }
 
-  if (!lines.length) lines.push("Allt är lugnt. Inga avvikelser, utkast eller meddelanden väntar på dig.");
-  else if (lines.length === 1 && meetings.length) lines.push("Inget annat väntar på dig just nu.");
+  const announcements = data.announcements.length;
+  if (announcements) {
+    lines.push(`Du har ${plural(announcements, "meddelande", "meddelanden")} från administrationen.`);
+    focus.push({ target: "announcements", label: "Från administrationen", count: announcements, tone: "calm" });
+  }
 
-  const tasks = toReview.length + drafts + messages + data.counts.consultations + due.length;
+  if (!lines.length) lines.push("Allt är lugnt. Inga uppgifter väntar på dig just nu.");
+  const tasks = toReview.length + drafts + data.counts.consultations + due.length + syncs;
   const mood: Mood = high.length ? "alert" : tasks >= 5 ? "busy" : "calm";
   return { greeting, mood, lines, focus };
 }

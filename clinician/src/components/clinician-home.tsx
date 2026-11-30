@@ -1,22 +1,22 @@
 "use client";
 import {
-  Activity, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FlaskConical, Megaphone,
-  MessageSquareText, MessagesSquare, Newspaper, RefreshCw, Send, Undo2, Volume2, VolumeX, WifiOff, X,
+  Activity, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, FlaskConical, Megaphone,
+  MessagesSquare, RefreshCw, Send, Sparkles, Undo2, Volume2, VolumeX, WifiOff, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssistantAvatar } from "@/components/assistant-avatar";
-import { buildBriefing, followupsDue, type FocusTarget } from "@/lib/assistant";
+import { buildBriefing, deviationCategory, followupsDue, greetingFor, type FocusTarget } from "@/lib/assistant";
 import { addDays, stockholmDate, weekStart } from "@/lib/booking";
 import type { HomeConsultation, HomeData, HomeDeviation, HomeMeeting } from "@/lib/clinician-home";
-import type { NewsSource } from "@/lib/news";
 import "./clinician-home.css";
 
-async function post(body: unknown) {
+async function post(body: unknown, signal?: AbortSignal) {
   const r = await fetch("/api/clinical", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",
+    signal,
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || "Åtgärden kunde inte genomföras.");
@@ -31,12 +31,11 @@ const day = (iso: string | null) =>
 const kindLabel: Record<string, string> = { lab: "Provsvar", vaccination: "Vaccination", imaging: "Bilddiagnostik" };
 const visitLabel: Record<string, string> = { video: "Video", phone: "Telefon", clinic: "Besök" };
 const num = (n: number | undefined | null) => (n == null ? "–" : String(Math.round(n * 10) / 10).replace(".", ","));
+const noLines: string[] = [];
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Types the briefing line by line, so the assistant appears to speak: once when the day's summary first arrives and
- * again when the assistant is poked. Later updates (a review, a background refresh) appear at once. No typing for
- * reduced motion.
+ * Animate each requested briefing. Later background updates and reviews appear at once.
  */
 function useTypewriter(lines: string[], real: boolean, replay: number) {
   const [line, setLine] = useState(0);
@@ -69,61 +68,87 @@ function useTypewriter(lines: string[], real: boolean, replay: number) {
   return { shown, typing: line < lines.length, skip: () => setLine(lines.length) };
 }
 
-export function ClinicianHome({ demo, name, demoData, onOpenPatient, onAttest, onMyPatients, onInbox }: {
+export function ClinicianHome({ demo, name, demoData, onOpenPatient, onAttest, onCalendar }: {
   demo: boolean;
   name: string;
   demoData: HomeData;
   onOpenPatient: (patient: { id: string; display_name: string }, tab?: "overview" | "messages" | "lab" | "vitals") => void;
   onAttest: () => void;
-  onMyPatients: () => void;
-  onInbox?: () => void;
+  onCalendar: () => void;
 }) {
-  const [data, setData] = useState<HomeData | null>(demo ? demoData : null);
+  const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [news, setNews] = useState<NewsSource[] | null>(null);
-  const [newsTab, setNewsTab] = useState("all");
+  const request = useRef<{ controller: AbortController; requested: boolean } | null>(null);
   const [replay, setReplay] = useState(0);
   const [speaking, setSpeaking] = useState(false);
-  const [now] = useState(() => new Date());
+  const [deviationTab, setDeviationTab] = useState<"lab" | "vitals" | "sync" | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  const hasBriefing = data !== null;
 
-  const load = useCallback(async (silent = false) => {
-    if (demo) return;
-    if (!silent) setBusy(true);
-    try {
-      setData(await post({ action: "overview" }));
+  const load = useCallback(async (mode: "assist" | "background" | "after-action" = "background") => {
+    const requested = mode === "assist";
+    if (request.current && !requested && (mode === "background" || request.current.requested)) return;
+    request.current?.controller.abort();
+    const controller = new AbortController();
+    request.current = { controller, requested };
+
+    if (requested) {
+      window.speechSynthesis?.cancel();
+      setSpeaking(false);
+      setBusy(true);
       setError("");
-    } catch (e) {
-      // A failed background refresh keeps the current view; only a requested refresh reports the error.
-      if (!silent) setError((e as Error).message);
-    } finally {
-      if (!silent) setBusy(false);
     }
-  }, [demo]);
+    try {
+      const next: HomeData = await post({ action: "overview" }, controller.signal);
+      if (controller.signal.aborted) return;
+      setData(next);
+      setNow(new Date());
+      if (requested) setReplay((value) => value + 1);
+    } catch (e) {
+      if (!controller.signal.aborted && requested) {
+        setData(null);
+        setError(e instanceof Error ? e.message : "Sammanfattningen kunde inte hämtas.");
+      }
+    } finally {
+      if (request.current?.controller === controller) {
+        request.current = null;
+        if (requested) setBusy(false);
+      }
+    }
+  }, []);
+
+  function assist() {
+    if (demo) {
+      window.speechSynthesis?.cancel();
+      setSpeaking(false);
+      setData((current) => current ?? demoData);
+      setNow(new Date());
+      setReplay((value) => value + 1);
+    } else if (!busy) {
+      void load("assist");
+    }
+  }
+
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load(true);
-    }, 30000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load(true);
+    if (demo || !hasBriefing) return;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") void load();
     };
-    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(refreshIfVisible, 30000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [load]);
-  useEffect(() => {
-    fetch("/api/news")
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d: { sources: NewsSource[] }) => setNews(d.sources))
-      .catch(() => setNews([]));
+  }, [demo, hasBriefing, load]);
+  useEffect(() => () => {
+    request.current?.controller.abort();
+    window.speechSynthesis?.cancel();
   }, []);
-  useEffect(() => () => { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }, []);
 
   const briefing = useMemo(() => (data ? buildBriefing(data, name, now) : null), [data, name, now]);
-  const { shown, typing, skip } = useTypewriter(briefing?.lines ?? ["Jag sammanställer din dag…"], !!briefing, replay);
+  const { shown, typing, skip } = useTypewriter(briefing?.lines ?? noLines, hasBriefing, replay);
 
   function speak() {
     const synth = window.speechSynthesis;
@@ -138,7 +163,11 @@ export function ClinicianHome({ demo, name, demoData, onOpenPatient, onAttest, o
     synth.speak(u);
   }
   function focusOn(target: FocusTarget) {
-    const el = document.getElementById(`home-${target}`);
+    if (target === "deviations") setDeviationTab("sync");
+    if (target === "review") setDeviationTab(null);
+    const section = target === "review" ? "deviations" : target;
+    const el = document.getElementById(`home-${section}`);
+    if (target === "agenda" && !el) { onCalendar(); return; }
     if (!el) return;
     el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
     el.classList.remove("is-flash");
@@ -156,141 +185,90 @@ export function ClinicianHome({ demo, name, demoData, onOpenPatient, onAttest, o
       return;
     }
     await post({ action: "consultation", op, id: c.id, ...(reply ? { reply } : {}) });
-    await load(true);
+    await load("after-action");
   }
   async function review(d: HomeDeviation, undo = false) {
     if (!d.key) return;
+    if (!demo) {
+      try {
+        await post({ action: "review_deviation", patientId: d.patient_id, key: d.key, undo });
+      } catch (e) {
+        setError((e as Error).message);
+        return;
+      }
+    }
     const stamp = undo ? null : new Date().toISOString();
+    setError("");
     const by = undo ? null : name.replace(/\s*\(.*\)\s*$/, "");
     setData((x) => x && {
       ...x,
       counts: { ...x.counts, review: Math.max(0, (x.counts.review ?? 0) + (undo ? 1 : -1)) },
       deviations: x.deviations.map((y) => (y.patient_id === d.patient_id && y.key === d.key ? { ...y, reviewed_at: stamp, reviewed_by: by } : y)),
     });
-    if (demo) return;
-    try {
-      await post({ action: "review_deviation", patientId: d.patient_id, key: d.key, undo });
-    } catch (e) {
-      setError((e as Error).message);
-    }
-    void load(true);
+    if (!demo) void load("after-action");
   }
 
-  const counts = data?.counts;
   const isDoctor = demo || data?.role === "doctor";
-  const items = news?.flatMap((s) => s.items.map((i) => ({ ...i, source: s.source, name: s.name })))
-    .filter((i) => newsTab === "all" || i.source === newsTab)
-    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
-    .slice(0, newsTab === "all" ? 8 : 6);
   const today = stockholmDate(now);
-  const todays = (data?.agenda ?? []).filter((m) => stockholmDate(new Date(m.starts_at)) === today);
-  const toReview = (data?.deviations ?? []).filter((d) => !d.reviewed_at && d.category !== "sync");
+  const todays = (data?.agenda ?? []).filter((m) => stockholmDate(new Date(m.starts_at)) === today && new Date(m.ends_at) > now);
+  const due = followupsDue(data?.followups, now);
+  const hasDeviations = data?.deviations.some((d) => !d.reviewed_at);
+  const hasUnsigned = !!data?.unsigned.length;
+  const hasFollowups = due.length > 0 || !!data?.followups?.some((f) => f.next_at && new Date(f.next_at) > now);
+  const hasAnnouncements = !!data?.announcements.length;
+  const hasConsultations = !!data?.consultations.length;
+  const hasCards = hasUnsigned || hasDeviations || todays.length > 0 || hasFollowups || hasConsultations || hasAnnouncements;
 
   return (
     <section className="home" aria-label="Översikt">
-      {/* The assistant: the largest part of the page. */}
-      <section className={`ai-hero mood-${briefing?.mood ?? "calm"}`} aria-label="Dagens överblick">
+      <section className={`ai-hero mood-${busy ? "calm" : briefing?.mood ?? "calm"}`} aria-label="GoHealth-assistenten">
         <div className="ai-aurora" aria-hidden="true"><i /><i /><i /></div>
         <div className="ai-stage">
-          <AssistantAvatar mood={briefing?.mood ?? "calm"} talking={typing || speaking}
-            onPoke={() => { window.speechSynthesis?.cancel(); setSpeaking(false); setReplay((r) => r + 1); }} />
-          <span className="ai-name">GoHealth-assistenten</span>
+          <AssistantAvatar mood={busy ? "calm" : briefing?.mood ?? "calm"} talking={busy || typing || speaking}
+            onPoke={assist} busy={busy} controls="home-assistance" />
+          <button type="button" className="ai-assist" aria-controls="home-assistance" aria-disabled={busy} onClick={assist}>
+            {busy ? <RefreshCw size={16} className="home-spin" /> : <Sparkles size={16} />}
+            Assistera mig
+          </button>
         </div>
         <div className="ai-talk">
           <p className="ai-kicker">{now.toLocaleDateString("sv-SE", { weekday: "long", day: "numeric", month: "long", timeZone: zone })}</p>
-          <h1>{briefing?.greeting ?? "Välkommen"}</h1>
-          <div className="ai-bubble" aria-live="polite" onClick={skip}>
-            {shown.map((l, i) => (l ? <p key={i}>{l}{typing && i === shown.findLastIndex((x) => x) && <span className="ai-caret" />}</p> : null))}
-          </div>
-          {briefing && briefing.focus.length > 0 && (
-            <div className="ai-focus">
-              {briefing.focus.map((f) => (
-                <button key={f.target} className={"ai-chip " + f.tone} onClick={() => focusOn(f.target)}>
-                  <b>{f.count}</b> {f.label} <ArrowRight size={13} />
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="ai-tools">
-            <button onClick={speak} disabled={!briefing} aria-pressed={speaking}>
-              {speaking ? <VolumeX size={14} /> : <Volume2 size={14} />} {speaking ? "Tysta" : "Läs upp"}
-            </button>
-            {!demo && (
-              <button onClick={() => void load()} disabled={busy}>
-                <RefreshCw size={14} className={busy ? "home-spin" : ""} /> Uppdatera
-              </button>
-            )}
-            <span>Sammanställt i portalen av dagens data. Ingen extern AI, inga data lämnar systemet.</span>
+          <h1>{briefing?.greeting ?? `${greetingFor(now)}, ${name.split(/\s+/)[0]}`}</h1>
+          <div id="home-assistance" aria-busy={busy}>
+            {busy ? <p className="ai-intro" role="status">Hämtar dina aktuella uppgifter…</p> : briefing ? (
+              <>
+                <div className="ai-bubble" onClick={skip}>
+                  <div className="home-sr-only" role="status">{briefing.lines.join(" ")}</div>
+                  <div aria-hidden="true">
+                    {shown.map((line, i) => (line ? <p key={i}>{line}{typing && i === shown.findLastIndex(Boolean) && <span className="ai-caret" />}</p> : null))}
+                  </div>
+                </div>
+                {briefing.focus.length > 0 && (
+                  <div className="ai-focus">
+                    {briefing.focus.map((f) => (
+                      <button key={f.target} className={"ai-chip " + f.tone} onClick={() => focusOn(f.target)}>
+                        <b>{f.count}</b> {f.label} <ArrowRight size={13} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="ai-tools">
+                  <button onClick={speak} aria-pressed={speaking}>
+                    {speaking ? <VolumeX size={14} /> : <Volume2 size={14} />} {speaking ? "Tysta" : "Läs upp"}
+                  </button>
+                </div>
+              </>
+            ) : !error && <p className="ai-intro">Se vad som behöver din uppmärksamhet idag.</p>}
           </div>
         </div>
-        <aside className="ai-today" id="home-agenda">
-          <h2><CalendarDays size={15} /> Idag</h2>
-          {!data ? <p className="ai-muted">Hämtar…</p> : !todays.length ? (
-            <p className="ai-muted">Inga bokade möten idag.</p>
-          ) : (
-            <ol className="ai-timeline">
-              {todays.map((m) => (
-                <li key={m.id} className={new Date(m.ends_at) < now ? "is-past" : ""}>
-                  <time>{clock(m.starts_at)}</time>
-                  <button onClick={() => onOpenPatient({ id: m.patient_id, display_name: m.display_name }, "messages")}>
-                    <strong>{m.display_name}</strong><small>{visitLabel[m.visit_type]}</small>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-          <div className="ai-stats">
-            <button onClick={onMyPatients}><b>{counts?.assigned ?? "–"}</b><span>Mina patienter</span></button>
-            <button onClick={() => focusOn("review")}><b>{counts?.review ?? toReview.length}</b><span>Att granska</span></button>
-            <button onClick={() => focusOn("drafts")}><b>{counts?.unsigned ?? "–"}</b><span>Ej publicerade</span></button>
-            <button onClick={onInbox}><b>{counts?.messages ?? "–"}</b><span>Meddelanden</span></button>
-          </div>
-        </aside>
       </section>
       {error && <div className="alert error" role="alert">{error}</div>}
 
-      <div className="home-grid">
-        <div className="home-col">
-          <DeviationsCard data={data} isDoctor={isDoctor} onReview={review} onOpenPatient={onOpenPatient} />
-          <FollowupCard data={data} now={now} onOpenPatient={onOpenPatient} />
-          <Card id="home-messages" icon={<MessageSquareText size={18} />} title="Meddelanden från patienter" subtitle="Väntar på svar från vårdteamet"
-            action={onInbox && <button className="home-link" onClick={onInbox}>Inkorg <ArrowRight size={14} /></button>}>
-            {!data ? <Loading /> : !data.messages?.length ? (
-              <p className="home-empty">Inga meddelanden väntar.</p>
-            ) : (
-              <ul className="home-list">
-                {data.messages.map((m) => (
-                  <li key={m.patient_id}>
-                    <button className="home-row" onClick={() => onOpenPatient({ id: m.patient_id, display_name: m.display_name }, "messages")}>
-                      <span className="home-dot warn" aria-hidden="true" />
-                      <span className="home-row-main">
-                        <strong>{m.display_name}{m.waiting > 1 ? ` · ${m.waiting} meddelanden` : ""}</strong>
-                        <small className="home-preview">{m.body}</small>
-                      </span>
-                      <span className="home-row-meta">{time(m.created_at)}</span>
-                      <ArrowRight size={15} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-          {(data?.consultations.length ?? 0) > 0 && (
-            <Card id="home-consultations" icon={<MessagesSquare size={18} />} title="Konsultationer" subtitle="Skickas från patientens översikt">
-              <ul className="home-consults">
-                {data!.consultations.map((c) => <ConsultItem key={c.id} c={c} onAct={act} onOpen={() => onOpenPatient({ id: c.patient_id, display_name: c.display_name })} />)}
-              </ul>
-            </Card>
-          )}
-        </div>
-
-        <div className="home-col">
-          <Card id="home-drafts" icon={<ClipboardCheck size={18} />} title="Osignerade ärenden" subtitle="Det som väntar på dig innan patienten ser det"
-            action={<button className="home-link" onClick={onAttest}>Attestering <ArrowRight size={14} /></button>}>
-            <h3 className="home-sub">Ej publicerade till patientappen <span>{data?.unsigned.length ?? 0}</span></h3>
-            {!data ? <Loading /> : !data.unsigned.length ? (
-              <p className="home-empty">Inga utkast väntar.</p>
-            ) : (
+      {!busy && data && hasCards && (
+        <div className="home-grid home-work">
+          {hasUnsigned && (
+            <Card id="home-drafts" icon={<ClipboardCheck size={18} />} title="Osignerade ärenden" subtitle="Utkast som väntar på publicering till patientappen"
+              action={<button className="home-link" onClick={onAttest}>Attestering <ArrowRight size={14} /></button>}>
               <ul className="home-list">
                 {data.unsigned.map((u) => (
                   <li key={u.id}>
@@ -305,32 +283,34 @@ export function ClinicianHome({ demo, name, demoData, onOpenPatient, onAttest, o
                   </li>
                 ))}
               </ul>
-            )}
-            <h3 className="home-sub" id="home-review">Nya resultat att granska <span>{toReview.length}</span></h3>
-            {!data ? <Loading /> : !toReview.length ? (
-              <p className="home-empty">Alla nya resultat är granskade.</p>
-            ) : (
+            </Card>
+          )}
+          {hasDeviations && <DeviationsCard data={data} selected={deviationTab} setTab={setDeviationTab} isDoctor={isDoctor} onReview={review} onOpenPatient={onOpenPatient} />}
+          {todays.length > 0 && (
+            <Card id="home-agenda" icon={<CalendarDays size={18} />} title="Dagens möten" subtitle="Dina återstående bokningar idag"
+              action={<button className="home-link" onClick={onCalendar}>Kalender <ArrowRight size={14} /></button>}>
               <ul className="home-list">
-                {toReview.slice(0, 8).map((d) => (
-                  <li key={d.patient_id + d.key}>
-                    <div className="home-row is-static">
-                      <span className={"home-dot " + d.severity} aria-hidden="true" />
-                      <button className="home-row-main" onClick={() => onOpenPatient({ id: d.patient_id, display_name: d.display_name }, d.category === "lab" ? "lab" : "vitals")}>
-                        <strong>{d.display_name}</strong>
-                        <small>{d.category === "lab" ? d.detail : d.title}</small>
-                      </button>
-                      {isDoctor && <button className="home-review" onClick={() => void review(d)}><Check size={13} /> Granska</button>}
-                    </div>
+                {todays.map((m) => (
+                  <li key={m.id}>
+                    <button className="home-row" onClick={() => onOpenPatient({ id: m.patient_id, display_name: m.display_name }, "messages")}>
+                      <time className="home-kind" dateTime={m.starts_at}>{clock(m.starts_at)}</time>
+                      <span className="home-row-main"><strong>{m.display_name}</strong><small>{visitLabel[m.visit_type]}</small></span>
+                    </button>
                   </li>
                 ))}
               </ul>
-            )}
-          </Card>
-
-          <Card icon={<Megaphone size={18} />} title="Från administrationen" subtitle="Meddelanden till all personal">
-            {!data ? <Loading /> : !data.announcements.length ? (
-              <p className="home-empty">Inga meddelanden.</p>
-            ) : (
+            </Card>
+          )}
+          {hasFollowups && <FollowupCard data={data} now={now} onOpenPatient={onOpenPatient} />}
+          {hasConsultations && (
+            <Card id="home-consultations" icon={<MessagesSquare size={18} />} title="Konsultationer" subtitle="Dina pågående konsultationer">
+              <ul className="home-consults">
+                {data.consultations.map((c) => <ConsultItem key={c.id} c={c} onAct={act} onOpen={() => onOpenPatient({ id: c.patient_id, display_name: c.display_name })} />)}
+              </ul>
+            </Card>
+          )}
+          {hasAnnouncements && (
+            <Card id="home-announcements" icon={<Megaphone size={18} />} title="Från administrationen" subtitle="Meddelanden till all personal">
               <ul className="home-notes">
                 {data.announcements.map((a) => (
                   <li key={a.id}>
@@ -340,50 +320,27 @@ export function ClinicianHome({ demo, name, demoData, onOpenPatient, onAttest, o
                   </li>
                 ))}
               </ul>
-            )}
-          </Card>
-
-          <Card icon={<Newspaper size={18} />} title="Nyheter från myndigheter" subtitle="Folkhälsomyndigheten, Läkemedelsverket och Socialstyrelsen">
-            <div className="home-tabs" role="tablist" aria-label="Nyhetskälla">
-              {[["all", "Alla"], ["fhm", "FHM"], ["lv", "Läkemedelsverket"], ["sos", "Socialstyrelsen"]].map(([id, label]) => (
-                <button key={id} role="tab" aria-selected={newsTab === id} className={newsTab === id ? "active" : ""} onClick={() => setNewsTab(id)}>{label}</button>
-              ))}
-            </div>
-            {!news ? <Loading /> : !items?.length ? (
-              <p className="home-empty">Nyheterna kunde inte hämtas just nu.</p>
-            ) : (
-              <ul className="home-news">
-                {items.map((n) => (
-                  <li key={n.source + n.link + n.title}>
-                    <a href={n.link} target="_blank" rel="noopener noreferrer">
-                      <span className={"home-source " + n.source}>{n.name}</span>
-                      <strong>{n.title}</strong>
-                      <small>{day(n.date)} <ExternalLink size={12} /></small>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {news?.some((s) => !s.ok) && <p className="home-foot">Kunde inte nå {news.filter((s) => !s.ok).map((s) => s.name).join(", ")}.</p>}
-          </Card>
+            </Card>
+          )}
         </div>
-      </div>
+      )}
     </section>
   );
 }
 
 /** Deviations in my pool, split into vital trends and lab values, each with its numbers and a review mark. */
-function DeviationsCard({ data, isDoctor, onReview, onOpenPatient }: {
-  data: HomeData | null;
+function DeviationsCard({ data, selected, setTab, isDoctor, onReview, onOpenPatient }: {
+  data: HomeData;
+  selected: "lab" | "vitals" | "sync" | null;
+  setTab: (tab: "lab" | "vitals" | "sync") => void;
   isDoctor: boolean;
   onReview: (d: HomeDeviation, undo?: boolean) => Promise<void>;
   onOpenPatient: (p: { id: string; display_name: string }, tab?: "overview" | "messages" | "lab" | "vitals") => void;
 }) {
-  const [tab, setTab] = useState<"vitals" | "lab" | "sync">("lab");
-  const all = data?.deviations ?? [];
-  const group = (c: string) => all.filter((d) => (d.category ?? (d.rule === "lab" ? "lab" : d.rule === "sync" ? "sync" : "vitals")) === c);
+  const group = (category: string) => data.deviations.filter((d) => deviationCategory(d) === category);
+  const open = (category: string) => group(category).filter((d) => !d.reviewed_at).length;
+  const tab = selected ?? (open("lab") ? "lab" : open("vitals") ? "vitals" : "sync");
   const rows = group(tab).sort((a, b) => Number(!!a.reviewed_at) - Number(!!b.reviewed_at));
-  const open = (c: string) => group(c).filter((d) => !d.reviewed_at).length;
   return (
     <Card id="home-deviations" icon={<Activity size={18} />} title="Avvikelser i din patientpool" subtitle="Dina patienter jämfört med sina egna värden och referensintervall">
       <div className="home-seg" role="tablist" aria-label="Typ av avvikelse">
@@ -394,7 +351,7 @@ function DeviationsCard({ data, isDoctor, onReview, onOpenPatient }: {
           </button>
         ))}
       </div>
-      {!data ? <Loading /> : !rows.length ? (
+      {!rows.length ? (
         <p className="home-empty">{tab === "lab" ? "Inga provsvar utanför referens senaste 90 dagarna." : tab === "sync" ? "Alla patienter har synkat de senaste 14 dagarna." : "Inga avvikande trender hos dina patienter."}</p>
       ) : (
         <ul className="dev-list">
@@ -469,7 +426,7 @@ function Trend({ d }: { d: HomeDeviation }) {
 
 /** Monthly follow-up: a month calendar of my meetings, and the patients who need one booked. */
 function FollowupCard({ data, now, onOpenPatient }: {
-  data: HomeData | null; now: Date;
+  data: HomeData; now: Date;
   onOpenPatient: (p: { id: string; display_name: string }, tab?: "overview" | "messages" | "lab" | "vitals") => void;
 }) {
   const today = stockholmDate(now);
@@ -497,7 +454,7 @@ function FollowupCard({ data, now, onOpenPatient }: {
   };
   const label = new Date(first + "T12:00:00Z").toLocaleDateString("sv-SE", { month: "long", year: "numeric", timeZone: "UTC" });
   const list = picked ? byDay.get(picked) ?? [] : [];
-  const booked = (data?.followups ?? []).filter((f) => f.next_at);
+  const booked = (data.followups ?? []).filter((f) => f.next_at && new Date(f.next_at) > now);
   return (
     <Card id="home-followups" icon={<CalendarDays size={18} />} title="Uppföljning – månadsmöten" subtitle="Dina möten och patienter som behöver boka sin månatliga uppföljning">
       <div className="fu">
@@ -537,8 +494,8 @@ function FollowupCard({ data, now, onOpenPatient }: {
           )}
         </div>
         <div className="fu-side">
-          <h3 className="home-sub">Behöver bokas <span>{due.length}</span></h3>
-          {!data ? <Loading /> : !due.length ? <p className="home-empty">Alla har en uppföljning bokad eller inom en månad.</p> : (
+          {due.length > 0 && <>
+            <h3 className="home-sub">Behöver bokas <span>{due.length}</span></h3>
             <ul className="fu-due">
               {due.slice(0, 8).map((f) => (
                 <li key={f.patient_id}>
@@ -554,9 +511,9 @@ function FollowupCard({ data, now, onOpenPatient }: {
                 </li>
               ))}
             </ul>
-          )}
-          <h3 className="home-sub">Bokade <span>{booked.length}</span></h3>
-          {booked.length > 0 && (
+          </>}
+          {booked.length > 0 && <>
+            <h3 className="home-sub">Bokade <span>{booked.length}</span></h3>
             <ul className="fu-due">
               {booked.slice(0, 5).map((f) => (
                 <li key={f.patient_id}>
@@ -567,7 +524,7 @@ function FollowupCard({ data, now, onOpenPatient }: {
                 </li>
               ))}
             </ul>
-          )}
+          </>}
         </div>
       </div>
     </Card>
@@ -632,7 +589,4 @@ function Card({ id, icon, title, subtitle, action, children }: { id?: string; ic
       {children}
     </section>
   );
-}
-function Loading() {
-  return <p className="home-empty">Hämtar…</p>;
 }

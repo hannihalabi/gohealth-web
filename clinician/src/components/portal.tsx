@@ -1,6 +1,7 @@
 "use client";
 import { VitalsWorkspace } from "@/components/vitals-workspace";
 import { ClinicianHome } from "@/components/clinician-home";
+import { ClinicianNews } from "@/components/clinician-news";
 import { ConsultDialog } from "@/components/consult-dialog";
 import { PatientMessages } from "@/components/patient-messages";
 import { InboxView } from "@/components/inbox-view";
@@ -32,6 +33,7 @@ import {
   Lock,
   LockKeyhole,
   MessageSquareText,
+  Newspaper,
   MessagesSquare,
   Plus,
   Search,
@@ -155,7 +157,7 @@ export function Portal({
     } | null>(null),
     [publishing, setPublishing] = useState<ClinicalRecord | null>(null);
   const rail = useRail("gohealth.rail.clinical");
-  const [view, setView] = useState<"home" | "inbox" | "calendar" | "patients" | "all" | "attest" | "colleagues">("home"),
+  const [view, setView] = useState<"home" | "inbox" | "calendar" | "patients" | "all" | "attest" | "colleagues" | "news">("home"),
     [inboxWaiting, setInboxWaiting] = useState(demo ? 1 : 0),
     [messageCount, setMessageCount] = useState<number | null>(null),
     [consulting, setConsulting] = useState(false),
@@ -735,6 +737,19 @@ export function Portal({
             <Contact size={17} />
             <span className="nav-label">Kollegor</span>
           </button>
+          <button
+            className={"nav-item" + (view === "news" ? " selected" : "")}
+            aria-label="Nyheter"
+            onClick={() => {
+              rail.navClick(view === "news" && !detail);
+              if (view !== "news" || detail) window.scrollTo(0, 0);
+              setView("news");
+              closeDetail();
+            }}
+          >
+            <Newspaper size={17} />
+            <span className="nav-label">Nyheter</span>
+          </button>
         </nav>
         <RailControls rail={rail} />
       </aside>
@@ -794,8 +809,8 @@ export function Portal({
                     className={!detail ? "active" : ""}
                     onClick={closeDetail}
                   >
-                    {view === "home" ? <LayoutDashboard size={15} /> : view === "inbox" ? <Inbox size={15} /> : view === "calendar" ? <CalendarDays size={15} /> : view === "colleagues" ? <Contact size={15} /> : <ClipboardCheck size={15} />}
-                    {view === "home" ? "Översikt" : view === "inbox" ? "Inkorg" : view === "calendar" ? "Kalender" : view === "colleagues" ? "Kollegor" : "Attestering"}
+                    {view === "home" ? <LayoutDashboard size={15} /> : view === "inbox" ? <Inbox size={15} /> : view === "calendar" ? <CalendarDays size={15} /> : view === "colleagues" ? <Contact size={15} /> : view === "news" ? <Newspaper size={15} /> : <ClipboardCheck size={15} />}
+                    {view === "home" ? "Översikt" : view === "inbox" ? "Inkorg" : view === "calendar" ? "Kalender" : view === "colleagues" ? "Kollegor" : view === "news" ? "Nyheter" : "Attestering"}
                   </button>
                 )}
                 {detail && (
@@ -821,8 +836,7 @@ export function Portal({
                 setView("attest");
                 void loadAttest();
               }}
-              onMyPatients={() => setView("patients")}
-              onInbox={() => setView("inbox")}
+              onCalendar={() => setView("calendar")}
             />
           ) : !detail && view === "inbox" ? (
             <InboxView
@@ -845,6 +859,8 @@ export function Portal({
             />
           ) : !detail && view === "colleagues" ? (
             <ColleaguesView demo={demo} />
+          ) : !detail && view === "news" ? (
+            <ClinicianNews />
           ) : !detail && view === "attest" ? (
             <AttestationGrid
               items={attest}
