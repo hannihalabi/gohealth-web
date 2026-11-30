@@ -69,12 +69,14 @@ function MetricTile({ metric, onOpen }: { metric: Metric; onOpen: () => void }) 
   );
 }
 
-export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
+export function PatientSummary({ records, load, onRefresh, onMetric, onLabs, onSharedCount }: {
   records: ClinicalRecord[];
   load: (signal: AbortSignal) => Promise<TrendResponse>;
   onRefresh: () => Promise<void>;
   onMetric: (kind: string) => void;
   onLabs: () => void;
+  /** How many measurement kinds were actually reviewed, once known — the stat tile below reuses this count. */
+  onSharedCount?: (count: number) => void;
 }) {
   const [trend, setTrend] = useState<TrendResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,6 +110,10 @@ export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
   const { priorStart, priorEnd, recentStart, recentEnd, metrics, sharedCount } = patientTrends(trend?.series ?? []);
   const changes = metrics.filter((metric) => metric.difference !== null && metric.tone !== "steady");
   const { deviations: labs, comparableResults } = recentLabSummary(records);
+  useEffect(() => {
+    if (trend) onSharedCount?.(sharedCount);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trend, sharedCount]);
   const refresh = () => {
     setPoke((p) => p + 1);
     setVersion((v) => v + 1);

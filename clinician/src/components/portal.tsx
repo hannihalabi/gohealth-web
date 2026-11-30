@@ -633,6 +633,10 @@ export function Portal({
   const refreshSummary = useCallback(async () => {
     if (summaryPatientId) await reload(summaryPatientId, requestId.current);
   }, [reload, summaryPatientId]);
+  // The assistant actually checks every synced kind; once it has, the stat tile below shows that real count
+  // instead of the older four-kind snapshot, so the two numbers never disagree.
+  const [sharedMetricCount, setSharedMetricCount] = useState<number | null>(null);
+  useEffect(() => setSharedMetricCount(null), [summaryPatientId]);
   function storeDemo(data: PatientDetail) {
     demoCache.current.set(data.patient.id, data);
     setDemoTick((t) => t + 1);
@@ -1258,7 +1262,8 @@ export function Portal({
                   </div>
                   <PatientSummary key={detail.patient.id} records={detail.records} load={loadSummaryTrend}
                     onRefresh={refreshSummary} onLabs={() => setTab("lab")}
-                    onMetric={(metric) => navigate({ tab: "vitals", metric, range: 90 })} />
+                    onMetric={(metric) => navigate({ tab: "vitals", metric, range: 90 })}
+                    onSharedCount={setSharedMetricCount} />
                   <div className="stats">
                     <Stat
                       label="Publicerade svar"
@@ -1272,7 +1277,7 @@ export function Portal({
                     />
                     <Stat
                       label="Delade mätkategorier"
-                      value={String(new Set(detail.vitals.map((vital) => vital.kind)).size)}
+                      value={String(sharedMetricCount ?? new Set(detail.vitals.map((vital) => vital.kind)).size)}
                       icon={<Activity />}
                     />
                   </div>
