@@ -9,6 +9,7 @@ import { InboxView } from "@/components/inbox-view";
 import { CalendarView } from "@/components/calendar-view";
 import { ColleaguesView } from "@/components/colleagues-view";
 import { PatientHistory } from "@/components/patient-history";
+import { PatientSearch } from "@/components/patient-search";
 import { RailControls, useRail } from "@/components/rail";
 import { RoleBadge } from "@/components/role-badge";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -49,6 +50,7 @@ import {
   catalog,
   ClinicalDateError,
   displayStatus,
+  normalizeSearch,
   parseLocalDateTime,
   validatePayload,
   type ClinicalRecord,
@@ -103,16 +105,28 @@ const timestamp = (value: string) =>
     dateStyle: "short",
     timeStyle: "short",
   });
-async function api(path: string, body?: unknown) {
+async function api(path: string, body?: unknown, signal?: AbortSignal) {
   const r = await fetch(`/api/${path}`, {
     method: body ? "POST" : "GET",
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
+    signal,
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || "Tjänsten kunde inte nås.");
   return data;
+}
+
+const patientLocked = (patient: Patient) => patient.can_open === undefined ? patient.assigned_to_me === false : !patient.can_open;
+
+async function findPatients(query: string, everyone: boolean, demo: boolean, signal?: AbortSignal): Promise<Patient[]> {
+  const normalized = normalizeSearch(query);
+  if (!demo) return api("clinical", { action: everyone ? "directory" : "list", query: normalized }, signal);
+  const patients = everyone ? [...demoPatients, ...demoOtherPatients] : demoPatients;
+  return patients.filter((patient) =>
+    `${patient.display_name} ${patient.identity_label}`.toLowerCase().includes(normalized.toLowerCase()),
+  );
 }
 
 export function Portal({
@@ -170,6 +184,8 @@ export function Portal({
     [review, setReview] = useState<{ patientId: string; recordId: string; kind: Kind } | null>(null);
   const [newsAgency, setNewsAgency] = useState<NewsAgency>(newsSources[0]);
   const searchRef = useRef<HTMLInputElement>(null);
+  const findDirectoryPatients = useCallback((term: string, signal: AbortSignal) =>
+    findPatients(term, true, demo, signal), [demo]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -271,16 +287,8 @@ export function Portal({
     setBusy(true);
     try {
       const everyone = view === "all";
-      if (demo) {
-        const matches = (everyone ? [...demoPatients, ...demoOtherPatients] : demoPatients).filter((p) =>
-          `${p.display_name} ${p.identity_label}`.toLowerCase().includes(query.toLowerCase()),
-        );
-        if (everyone) setAllPatients(matches);
-        else setPatients(matches);
-      } else {
-        const value = await api("clinical", { action: everyone ? "directory" : "list", query });
-        if (token === listRequestId.current) (everyone ? setAllPatients : setPatients)(value);
-      }
+      const matches = await findPatients(query, everyone, demo);
+      if (token === listRequestId.current) (everyone ? setAllPatients : setPatients)(matches);
     } catch (e) {
       if (token === listRequestId.current) setError((e as Error).message);
     } finally {
@@ -590,8 +598,6 @@ export function Portal({
       />
     );
   const rows = view === "all" ? (allPatients ?? []) : patients;
-  // Doctors open every patient in the clinic; nurses need an assignment.
-  const locked = (p: Patient) => (p.can_open === undefined ? p.assigned_to_me === false : !p.can_open);
   const closeDetail = () => {
     requestId.current++;
     setDetail(null);
@@ -626,28 +632,12 @@ export function Portal({
         <span className="admin-pill">
           <LockKeyhole size={11} /> Skyddad
         </span>
-        <form
-          className="admin-search"
-          role="search"
-          onSubmit={(e) => {
-            requestId.current++;
-            setDetail(null);
-            setEditor(null);
+        <PatientSearch inputRef={searchRef} findPatients={findDirectoryPatients} isLocked={patientLocked}
+          onOpen={(patient) => {
             setPublishing(null);
-            void search(e);
-          }}
-        >
-          <Search size={16} />
-          <input
-            ref={searchRef}
-            aria-label="Sök patient"
-            placeholder="Sök patient…"
-            maxLength={120}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <kbd>⌘K</kbd>
-        </form>
+            setReview(null);
+            void open(patient);
+          }} />
         <div className="topbar-user">
           <span className="topbar-user-label">Inloggad som:</span>
           <strong>{session.name}</strong>
@@ -942,9 +932,9 @@ export function Portal({
                   </thead>
                   <tbody>
                     {rows.map((p) => (
-                      <tr key={p.id} className={locked(p) ? "is-locked" : ""} title={locked(p) ? "Patienten behöver vara tilldelad dig för att journalen ska kunna öppnas" : undefined} onClick={() => !locked(p) && open(p)}>
+                      <tr key={p.id} className={patientLocked(p) ? "is-locked" : ""} title={patientLocked(p) ? "Patienten behöver vara tilldelad dig för att journalen ska kunna öppnas" : undefined} onClick={() => !patientLocked(p) && open(p)}>
                         <td>
-                          <button className="patient-link" disabled={locked(p)} onClick={(e) => { e.stopPropagation(); void open(p); }}>
+                          <button className="patient-link" disabled={patientLocked(p)} onClick={(e) => { e.stopPropagation(); void open(p); }}>
                             <span className="patient-avatar">{initialsOf(p.display_name)}</span>
                             <strong>{p.display_name}</strong>
                           </button>
@@ -964,7 +954,7 @@ export function Portal({
                           )}
                         </td>
                         <td className="grid-open">
-                          {locked(p) ? (
+                          {patientLocked(p) ? (
                             <Lock size={15} aria-label="Kräver tilldelning" />
                           ) : (
                             <ArrowRight size={16} aria-label={`Öppna ${p.display_name}`} />
