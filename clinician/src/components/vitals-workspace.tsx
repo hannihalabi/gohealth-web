@@ -1,13 +1,14 @@
 "use client";
 import { ArrowLeft, ChevronDown, ChevronUp, Minus, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { addDays, stockholmDate } from "@/lib/booking";
 import type { PatientDetail, Vital } from "@/lib/model";
 import {
   duration, formatVital, mergeSamples, metricCatalog, metricTitle,
   type AppDisplayValue, type HistoryCursor, type VitalSummary, type VitalsOverview, type VitalsPage,
 } from "@/lib/vitals";
 import {
-  allBucket, bucketRows, categories, intervalKinds, isoWeek, lastDays, rowsFromVitals, seriesFor, sumKinds, summarize, trendDelta,
+  allBucket, bucketRows, categories, completedStepDelta, intervalKinds, isoWeek, lastDays, rowsFromVitals, seriesFor, stepCoverage, sumKinds, summarize, trendDelta,
   type Bucket, type DayPoint, type TrendResponse,
 } from "@/lib/vitals-trend";
 import "./vitals-view.css";
@@ -121,26 +122,34 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
   const [trendError, setTrendError] = useState("");
   const [done, setDone] = useState(0);
   const [version, setVersion] = useState(0);
+  const [pollVersion, setPollVersion] = useState(0);
+  const [finishedFetch, setFinishedFetch] = useState(0);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<Range>(30);
   const [selected, setSelected] = useState<string | null>(null);
   const patientRef = useRef(detail.patient.id);
+  const manualKey = useRef("");
+  const fetching = useRef(true);
   const demoVitals = demo ? detail.vitals : undefined;
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setDone(0);
-    setError("");
-    setOverviewError("");
-    setTrendError("");
+    fetching.current = true;
+    const key = detail.patient.id + ":" + version;
+    const showProgress = manualKey.current !== key || demo;
+    manualKey.current = key;
+    if (showProgress) {
+      setLoading(true);
+      setDone(0);
+      setError("");
+      setLong({ year: null, all: null });
+    }
+    setLongError({ year: false, all: false });
     if (patientRef.current !== detail.patient.id) {
       patientRef.current = detail.patient.id;
       setOverview(null);
       setTrend(null);
     }
-    setLong({ year: null, all: null });
-    setLongError({ year: false, all: false });
     const loadOverview = (): Promise<VitalsOverview> => demo
       ? Promise.resolve({
           metrics: metricCatalog.flatMap(([kind]) => {
@@ -155,37 +164,58 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
       : request({ action: "vitals_trend", patientId: detail.patient.id, days: 90 });
     // Each part loads and fails on its own, so one failure never blanks the whole view.
     const overviewTask = withRetry(loadOverview)
-      .then((o) => { if (active) setOverview(o); })
+      .then((o) => { if (active) { setOverview(o); setOverviewError(""); } })
       .catch((e) => { if (active) setOverviewError(e.message || "Mätvärdena kunde inte hämtas."); })
-      .finally(() => { if (active) setDone((d) => d + 1); });
+      .finally(() => { if (active && showProgress) setDone((d) => d + 1); });
     const trendTask = withRetry(loadTrend)
-      .then((t) => { if (active) setTrend(t); })
+      .then((t) => { if (active) { setTrend(t); setTrendError(""); } })
       .catch(() => { if (active) setTrendError("Trenderna kunde inte hämtas."); })
-      .finally(() => { if (active) setDone((d) => d + 1); });
-    Promise.all([overviewTask, trendTask]).then(() => { if (active) setLoading(false); });
+      .finally(() => { if (active && showProgress) setDone((d) => d + 1); });
+    Promise.all([overviewTask, trendTask]).then(() => {
+      if (!active) return;
+      fetching.current = false;
+      setFinishedFetch((v) => v + 1);
+      setLoading(false);
+    });
     return () => {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.patient.id, demo, version, demoVitals]);
+  }, [detail.patient.id, demo, version, pollVersion, demoVitals]);
+
+  useEffect(() => {
+    if (demo) return;
+    const reload = () => {
+      if (!document.hidden && !fetching.current) {
+        fetching.current = true;
+        setPollVersion((v) => v + 1);
+      }
+    };
+    const timer = window.setInterval(reload, 60_000);
+    document.addEventListener("visibilitychange", reload);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", reload);
+    };
+  }, [demo]);
 
   // Long ranges load on their own: the full history in the background (it also backs tiles without recent data),
   // the past year when that period is chosen. Daily data and the overview are never held up by them.
   const firstAt = overview?.metrics.map((m) => m.first_at).sort()[0];
   const wantYear = range === 365;
   const longToken = useRef("");
-  const inflight = useRef(new Set<LongKey>());
+  const requested = useRef(new Set<LongKey>());
   useEffect(() => {
-    if (!overview || loading) return;
+    if (!overview || loading || fetching.current) return;
     // Results from an earlier patient or refresh are ignored; each period is requested once per refresh.
-    const token = detail.patient.id + ":" + version;
+    const token = detail.patient.id + ":" + version + ":" + pollVersion;
     if (longToken.current !== token) {
       longToken.current = token;
-      inflight.current.clear();
+      requested.current.clear();
     }
     const load = (key: LongKey) => {
-      if (long[key] || longError[key] || inflight.current.has(key)) return;
-      inflight.current.add(key);
+      if (requested.current.has(key)) return;
+      requested.current.add(key);
       const days = key === "year" ? 365
         : Math.min(40000, Math.max(1, Math.ceil((Date.now() - Date.parse(firstAt ?? new Date().toISOString())) / 86400000) + 1));
       const bucket: Bucket = key === "year" ? "week" : allBucket(days);
@@ -194,13 +224,12 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
         : withRetry(() => request({ action: "vitals_trend", patientId: detail.patient.id, days, bucket }));
       task
         .then((t) => { if (longToken.current === token) setLong((l) => ({ ...l, [key]: t })); })
-        .catch(() => { if (longToken.current === token) setLongError((e) => ({ ...e, [key]: true })); })
-        .finally(() => { if (longToken.current === token) inflight.current.delete(key); });
+        .catch(() => { if (longToken.current === token) setLongError((e) => ({ ...e, [key]: true })); });
     };
     load("all");
     if (wantYear) load("year");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overview, loading, wantYear, long, longError, version, detail.patient.id]);
+  }, [overview, loading, wantYear, version, pollVersion, finishedFetch, detail.patient.id]);
 
   function resolve(kind: string): Resolved {
     const monthly = seriesFor(long.all?.series ?? [], kind);
@@ -214,10 +243,14 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
     } else if (range === 365) {
       points = seriesFor(long.year?.series ?? [], kind); bucket = "week"; pending = !long.year && !longError.year; failed = longError.year;
     } else {
-      points = lastDays(seriesFor(trend?.series ?? [], kind), range); bucket = "day"; failed = !!trendError && !trend;
+      const daily = seriesFor(trend?.series ?? [], kind);
+      const today = stockholmDate();
+      const start = addDays(today, 1 - range);
+      points = kind === "steps" && !demo ? daily.filter((point) => point.day >= start && point.day <= today) : lastDays(daily, range);
+      bucket = "day"; failed = !!trendError && !trend;
     }
     // A metric without data in the period still shows its trend from the time it was measured.
-    if (!pending && points.length < 2 && range !== "all" && monthly.length >= 2) {
+    if (kind !== "steps" && !pending && points.length < 2 && range !== "all" && monthly.length >= 2) {
       const from = monthly[0].day.slice(0, 4);
       const to = monthly[monthly.length - 1].day.slice(0, 4);
       return { points: monthly, bucket: allBucketUsed, fallback: `${from === to ? from : `${from}–${to}`} · per ${bucketWord[allBucketUsed]}`, pending: false, failed: false };
@@ -226,11 +259,13 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
   }
 
   async function refresh() {
+    fetching.current = true;
     setLoading(true);
     try {
       await onRefresh();
       setVersion((v) => v + 1);
     } catch {
+      fetching.current = false;
       setError("Uppdateringen misslyckades. Försök igen.");
       setLoading(false);
     }
@@ -250,6 +285,9 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [byKind]);
   const selectedMetric = selected ? byKind.get(selected) : undefined;
+  const stepMetric = byKind.get("steps");
+  const sync = overview?.sync;
+  const syncOld = sync && Date.now() - Date.parse(sync.updated_at) >= 24 * 60 * 60 * 1000;
 
   return (
     <section className="panel vt">
@@ -260,9 +298,10 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
             {overview
               ? `${total.toLocaleString("sv-SE")} delade mätningar${first ? " sedan " + new Date(first).toLocaleDateString("sv-SE", { year: "numeric", month: "short" }) : ""}`
               : "Hämtar…"}
-            {overview?.sync && (
-              <span className={"vt-sync " + (overview.sync.state === "complete" ? "ok" : "warn")}>
-                {overview.sync.state === "complete" ? "Synkad" : overview.sync.state === "retrying" ? "Synkningen försöker igen" : "Synkroniserar"} · {ago(overview.sync.updated_at)}
+            {sync && (
+              <span title={time(sync.updated_at)} className={"vt-sync " + (syncOld || sync.state !== "complete" ? "warn" : "ok")}>
+                {syncOld || sync.state === "complete" ? "Senaste kontakt med appen"
+                  : sync.state === "retrying" ? "Synkningen försöker igen" : "Synkronisering pågår"} · {ago(sync.updated_at)}
               </span>
             )}
           </p>
@@ -288,6 +327,9 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
           <button type="button" className="button secondary" onClick={() => setVersion((v) => v + 1)}>Försök igen</button>
         </div>
       )}
+      {overview && !stepMetric && byKind.has("raw.steps") && (!selectedMetric || selectedMetric.kind === "raw.steps") && (
+        <p className="vt-data-warning" role="status">Dagliga stegsummor saknas. Råmätningar från Apple Hälsa finns i portalen.</p>
+      )}
       {overview && !selectedMetric && (
         <>
           {groups.map((g) => (
@@ -295,7 +337,7 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
               <h3>{g.title}</h3>
               <div className="vt-grid">
                 {g.metrics.map((m) => (
-                  <MetricTile key={m.kind} metric={m} view={resolve(m.kind)} daily={seriesFor(trend?.series ?? [], m.kind)}
+                  <MetricTile key={m.kind} metric={m} view={resolve(m.kind)} daily={seriesFor(trend?.series ?? [], m.kind)} demo={demo}
                     night={m.kind === "sleep" ? overview.sleep_night : null} onOpen={() => setSelected(m.kind)} />
                 ))}
               </div>
@@ -324,6 +366,7 @@ export function VitalsWorkspace({ detail, demo, onRefresh }: { detail: PatientDe
           view={resolve(selectedMetric.kind)}
           daily={seriesFor(trend?.series ?? [], selectedMetric.kind)}
           range={range}
+          dailyAvailable={!!trend && !trendError}
           demo={demo}
           initial={detail.vitals.filter((v) => v.kind === selectedMetric.kind)}
           night={selectedMetric.kind === "sleep" ? overview.sleep_night : null}
@@ -370,8 +413,8 @@ function Spark({ points, bars, failed, pending, bucket = "day" }: { points: DayP
   );
 }
 
-function Delta({ points }: { points: DayPoint[] }) {
-  const d = trendDelta(points);
+function Delta({ points, completeDays }: { points: DayPoint[]; completeDays: boolean }) {
+  const d = completeDays ? completedStepDelta(points) : trendDelta(points);
   if (!d || d.pct === null) return null;
   const flat = Math.abs(d.pct) < 1;
   return (
@@ -382,26 +425,28 @@ function Delta({ points }: { points: DayPoint[] }) {
   );
 }
 
-function MetricTile({ metric, view, daily, night, onOpen }: { metric: VitalSummary; view: Resolved; daily: DayPoint[]; night: VitalsOverview["sleep_night"]; onOpen: () => void }) {
+function MetricTile({ metric, view, daily, demo, night, onOpen }: { metric: VitalSummary; view: Resolved; daily: DayPoint[]; demo: boolean; night: VitalsOverview["sleep_night"]; onOpen: () => void }) {
   const bars = sumKinds.has(metric.kind);
+  const steps = !demo && metric.kind === "steps" ? stepCoverage(metric.latest.start_at, daily) : null;
   return (
     <button type="button" className={"vt-tile" + (view.fallback ? " is-history" : "")} onClick={onOpen} aria-label={`${metricTitle(metric)}, öppna trend`}>
       <div className="vt-tile-top">
         <span>{metricTitle(metric)}</span>
-        <Delta points={daily} />
+        <Delta points={daily} completeDays={!!steps} />
       </div>
       <strong>{night ? duration(night.seconds) : formatVital(metric.latest)}</strong>
       <Spark points={view.points} bars={bars} failed={view.failed} pending={view.pending} bucket={view.bucket} />
       {view.fallback && <span className="vt-history">Inget i perioden · visar {view.fallback}</span>}
       <small>
-        {night ? `Natt till ${night.day}` : ago(metric.latest.end_at)} · {metric.count.toLocaleString("sv-SE")} mätningar
+        {night ? `Natt till ${night.day}` : steps ? `Senaste dygnssumma ${shortDay(steps.lastDay)}` : ago(metric.latest.end_at)} · {metric.count.toLocaleString("sv-SE")} mätningar
       </small>
+      {steps?.stale && <span className="vt-data-warning">Stegdata behöver uppdateras</span>}
     </button>
   );
 }
 
-function TrendChart({ points, kind, unit, bucket }: { points: DayPoint[]; kind: string; unit: string; bucket: Bucket }) {
-  const [hover, setHover] = useState<number | null>(null);
+function TrendChart({ points, kind, unit, bucket, dates }: { points: DayPoint[]; kind: string; unit: string; bucket: Bucket; dates?: { first: string; last: string; days: number } }) {
+  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
   const w = 900;
   const h = 280;
   const pad = { l: 54, r: 16, t: 14, b: 28 };
@@ -419,7 +464,15 @@ function TrendChart({ points, kind, unit, bucket }: { points: DayPoint[]; kind: 
   const padding = bars ? 0 : (hi - lo) * 0.12;
   lo -= padding;
   hi += padding * 0.6;
-  const x = (i: number) => pad.l + (points.length === 1 ? (w - pad.l - pad.r) / 2 : (i / (points.length - 1)) * (w - pad.l - pad.r));
+  const plotWidth = w - pad.l - pad.r;
+  const firstDay = dates && Date.parse(dates.first);
+  const x = (i: number) => {
+    if (dates && firstDay !== undefined) {
+      const offset = (Date.parse(points[i].day) - firstDay) / 86_400_000;
+      return pad.l + (offset + 0.5) / dates.days * plotWidth;
+    }
+    return pad.l + (points.length === 1 ? plotWidth / 2 : i / (points.length - 1) * plotWidth);
+  };
   const y = (v: number) => pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b);
   const ticks = [0, 0.5, 1].map((t) => lo + (hi - lo) * t);
   const label = (v: number) => (intervalKinds.has(kind) ? `${Math.round(v / 3600)} tim` : number(v));
@@ -428,17 +481,24 @@ function TrendChart({ points, kind, unit, bucket }: { points: DayPoint[]; kind: 
     ? points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.max).toFixed(1)}`).join(" ") +
       " " + [...points].reverse().map((p, i) => `L${x(points.length - 1 - i).toFixed(1)} ${y(p.min).toFixed(1)}`).join(" ") + " Z"
     : "";
-  const bw = Math.max(3, ((w - pad.l - pad.r) / points.length) * 0.66);
-  const active = hover === null ? null : points[hover];
+  const bw = Math.max(3, (plotWidth / (dates?.days ?? points.length)) * 0.66);
+  const hover = points.findIndex((point) => point.day === hoveredDay);
+  const active = points[hover];
   return (
     <div className="vt-chart">
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Trenddiagram"
-        onMouseLeave={() => setHover(null)}
+        onMouseLeave={() => setHoveredDay(null)}
         onMouseMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           const px = ((e.clientX - box.left) / box.width) * w;
-          const idx = Math.round(((px - pad.l) / (w - pad.l - pad.r)) * (points.length - 1));
-          setHover(Math.min(points.length - 1, Math.max(0, points.length === 1 ? 0 : idx)));
+          const position = (px - pad.l) / plotWidth;
+          if (dates) {
+            const day = Math.floor(position * dates.days);
+            setHoveredDay(day >= 0 && day < dates.days ? addDays(dates.first, day) : null);
+          } else {
+            const idx = Math.round(position * (points.length - 1));
+            setHoveredDay(points[Math.min(points.length - 1, Math.max(0, idx))].day);
+          }
         }}>
         {ticks.map((t) => (
           <g key={t}>
@@ -455,11 +515,11 @@ function TrendChart({ points, kind, unit, bucket }: { points: DayPoint[]; kind: 
             {points.length <= 45 && points.map((p, i) => <circle key={p.day} cx={x(i)} cy={y(p.value)} r={hover === i ? 5 : 3} fill="#bb3278" />)}
           </>
         )}
-        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={h - pad.b} stroke="#71375755" strokeDasharray="4 4" />}
-        <text x={pad.l} y={h - 6} fontSize="12" fill="#787180">{bucketLabel(points[0].day, bucket)}</text>
-        <text x={w - pad.r} y={h - 6} textAnchor="end" fontSize="12" fill="#787180">{bucketLabel(points[points.length - 1].day, bucket)}</text>
+        {active && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={h - pad.b} stroke="#71375755" strokeDasharray="4 4" />}
+        <text x={pad.l} y={h - 6} fontSize="12" fill="#787180">{bucketLabel(dates?.first ?? points[0].day, bucket)}</text>
+        <text x={w - pad.r} y={h - 6} textAnchor="end" fontSize="12" fill="#787180">{bucketLabel(dates?.last ?? points[points.length - 1].day, bucket)}</text>
       </svg>
-      {active && hover !== null && (
+      {active && (
         <div className="vt-tip" style={{ left: `${(x(hover) / w) * 100}%` }}>
           <b>{bucket === "week" ? `Vecka ${isoWeek(active.day).week}, ${isoWeek(active.day).year}` : bucketLabel(active.day, bucket)}</b>
           <span>{valueText(kind, active.value, unit)}{bucket !== "day" && bars ? (intervalKinds.has(kind) ? " per natt" : " per dag") : ""}</span>
@@ -471,17 +531,22 @@ function TrendChart({ points, kind, unit, bucket }: { points: DayPoint[]; kind: 
   );
 }
 
-function MetricDetail({ patientId, metric, all, view, daily, range, demo, initial, night, onBack, onSelect }: {
-  patientId: string; metric: VitalSummary; all: VitalSummary[]; view: Resolved; daily: DayPoint[]; range: Range; demo: boolean; initial: Vital[];
+function MetricDetail({ patientId, metric, all, view, daily, dailyAvailable, range, demo, initial, night, onBack, onSelect }: {
+  patientId: string; metric: VitalSummary; all: VitalSummary[]; view: Resolved; daily: DayPoint[]; dailyAvailable: boolean; range: Range; demo: boolean; initial: Vital[];
   night: VitalsOverview["sleep_night"]; onBack: () => void; onSelect: (kind: string) => void;
 }) {
   const inRange = view.points;
   const stats = summarize(inRange);
   const unit = unitFor(metric.kind, metric.latest.unit);
-  const delta = trendDelta(daily);
+  const today = stockholmDate();
+  const steps = !demo && metric.kind === "steps" ? stepCoverage(metric.latest.start_at, daily, today) : null;
+  const delta = !dailyAvailable ? null : steps ? completedStepDelta(daily) : trendDelta(daily);
   const ofBucket = view.bucket === "week" ? "veckans" : "månadens";
   const kind = metric.kind;
   const sumLike = sumKinds.has(kind) || intervalKinds.has(kind);
+  const dates = steps && range !== "all" && range !== 365
+    ? { first: addDays(today, 1 - range), last: today, days: range }
+    : undefined;
   return (
     <div className="vt-detail">
       <div className="vt-detail-top">
@@ -495,8 +560,15 @@ function MetricDetail({ patientId, metric, all, view, daily, range, demo, initia
         </div>
       </div>
       <h3 className="vt-title">{metricTitle(metric)}</h3>
+      {steps && (steps.stale || (dailyAvailable && steps.missingDays > 0)) && (
+        <p className="vt-data-warning" role="status">
+          {steps.stale && `Stegdata behöver uppdateras. Senaste delade dygnssumman är från ${shortDay(steps.lastDay)}. `}
+          {dailyAvailable && steps.missingDays > 0 && `Stegsummor saknas för ${steps.missingDays} av de senaste 7 avslutade dygnen. `}
+          Kontrollera synkningen i GoHealth-appen före bedömning.
+        </p>
+      )}
       <div className="vt-stats">
-        <div><span>Senaste</span><strong>{night ? duration(night.seconds) : formatVital(metric.latest)}</strong><small>{ago(metric.latest.end_at)}</small></div>
+        <div><span>Senaste</span><strong>{night ? duration(night.seconds) : formatVital(metric.latest)}</strong><small>{steps ? shortDay(steps.lastDay) + (steps.lastDay === today ? " · pågående dygn" : "") : ago(metric.latest.end_at)}</small></div>
         <div><span>{sumLike ? (intervalKinds.has(kind) ? "Snitt per natt" : "Snitt per dag") : "Snitt"} · {view.fallback ?? rangeText(range)}</span><strong>{stats ? valueText(kind, stats.avg, unit) : "—"}</strong><small>{stats ? `${stats.days} dagar med data` : "Ingen data"}</small></div>
         <div><span>Lägsta</span><strong>{stats ? valueText(kind, stats.min, unit) : "—"}</strong></div>
         <div><span>Högsta</span><strong>{stats ? valueText(kind, stats.max, unit) : "—"}</strong></div>
@@ -504,13 +576,13 @@ function MetricDetail({ patientId, metric, all, view, daily, range, demo, initia
       </div>
       {view.pending ? <div className="vt-chart vt-chart-empty">Hämtar trend…</div>
         : view.failed ? <div className="vt-chart vt-chart-empty">Trenden kunde inte hämtas. Försök igen med Uppdatera.</div>
-        : <TrendChart points={inRange} kind={kind} unit={unit} bucket={view.bucket} />}
+        : <TrendChart points={inRange} kind={kind} unit={unit} bucket={view.bucket} dates={dates} />}
       <p className="vt-note">
         {view.fallback && `Inga mätningar i vald period, visar hela historiken per ${bucketWord[view.bucket]}. `}
         {view.bucket === "day"
           ? (sumLike ? "Varje stapel är ett dygn." : "Linjen visar dygnets medelvärde och det skuggade fältet lägsta till högsta.")
           : (sumLike ? `Varje stapel är ${ofBucket} snitt per ${intervalKinds.has(kind) ? "natt" : "dygn"}.` : `Linjen visar ${ofBucket} medelvärde och det skuggade fältet lägsta till högsta.`)}
-        {" "}Dygn räknas i svensk tid.
+        {" "}Dygn räknas i svensk tid.{steps && " Dagens summa är preliminär och saknade dagar ingår inte i snittet."}
       </p>
       <RawHistory key={kind} patientId={patientId} metric={metric} demo={demo} initial={initial} />
     </div>

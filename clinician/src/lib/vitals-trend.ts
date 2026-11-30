@@ -1,3 +1,4 @@
+import { addDays, stockholmDate } from "./booking";
 import type { Vital } from "./model";
 
 export type TrendRow = {
@@ -69,6 +70,22 @@ export function trendDelta(points: DayPoint[], now = Date.now()): { current: num
   const c = mean(current);
   const p = mean(previous);
   return { current: c, previous: p, pct: p === 0 ? null : ((c - p) / Math.abs(p)) * 100 };
+}
+
+/** Missing completed calendar days are measured independently from the last phone sync. */
+export function stepCoverage(latest: string, points: DayPoint[], today = stockholmDate()) {
+  const yesterday = addDays(today, -1);
+  const weekStart = addDays(today, -7);
+  const lastDay = stockholmDate(new Date(latest));
+  const closedDays = points.filter((p) => p.day >= weekStart && p.day <= yesterday).length;
+  return { lastDay, stale: lastDay < yesterday, missingDays: 7 - closedDays };
+}
+
+export function completedStepDelta(points: DayPoint[], today = stockholmDate()) {
+  const start = addDays(today, -14);
+  const closed = points.filter((point) => point.day >= start && point.day < today);
+  if (closed.length < 14) return null;
+  return trendDelta(closed, Date.parse(today));
 }
 
 export function summarize(points: DayPoint[]) {

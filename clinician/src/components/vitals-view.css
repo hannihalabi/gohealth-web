@@ -1,4 +1,4 @@
-.vt { padding: 22px 24px; }
+.vt { padding: 22px 24px; min-width: 0; }
 .vt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .vt-head h2 { margin: 0; font-size: 20px; }
 .vt-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -32,11 +32,12 @@
 .vt-appcard summary { cursor: pointer; color: var(--plum); font-weight: 600; }
 .vt-empty { color: var(--muted); padding: 32px 0; text-align: center; }
 .vt-foot { margin: 26px 0 0; color: var(--muted); font-size: 12px; }
-.vt-detail { display: grid; gap: 16px; }
-.vt-detail-top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.vt-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.vt-detail { display: grid; gap: 16px; min-width: 0; }
+.vt-detail-top { min-width: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.vt-chips { max-width: 100%; min-width: 0; display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .vt-chips button { padding: 6px 12px; font: inherit; font-size: 13px; white-space: nowrap; color: var(--muted); background: #fff; border: 1px solid var(--line); border-radius: 99px; cursor: pointer; }
 .vt-chips button.active { color: var(--plum); background: #f8edf3; border-color: #ecd3e2; font-weight: 700; }
+.vt-data-warning { margin: 0; padding: 10px 12px; border-radius: 8px; color: #73490a; background: #fbf0dc; font-size: 13px; }
 .vt-title { margin: 0; font-size: 26px; letter-spacing: -.5px; }
 .vt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .vt-stats > div { display: grid; gap: 2px; padding: 12px 14px; background: #faf9fb; border: 1px solid var(--line); border-radius: 12px; }
@@ -52,7 +53,7 @@
 .vt-note { margin: -6px 0 0; color: var(--muted); font-size: 12px; }
 .vt-raw { margin-top: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px 12px; }
 .vt-raw > summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--plum); }
-@media (max-width: 700px) { .vt { padding: 16px; } .vt-tools { width: 100%; justify-content: space-between; } }
+@media (max-width: 700px) { .vt { padding: 16px; } .vt-tools { width: 100%; flex-wrap: wrap; justify-content: space-between; } }
 
 .vt-load { margin: 0 0 16px; display: grid; gap: 6px; }
 .vt-load span { color: var(--muted); font-size: 12px; }

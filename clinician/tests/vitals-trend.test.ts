@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allBucket, bucketRows, bucketStart, isoWeek, lastDays, rowsFromVitals, seriesFor, summarize, trendDelta, type TrendRow } from "../src/lib/vitals-trend";
+import { allBucket, bucketRows, bucketStart, completedStepDelta, isoWeek, lastDays, rowsFromVitals, seriesFor, stepCoverage, summarize, trendDelta, type TrendRow } from "../src/lib/vitals-trend";
 
 const row = (kind: string, day: string, avg: number, sum = avg, n = 1): TrendRow => ({ kind, day, avg, min: avg - 1, max: avg + 1, sum, n });
 
@@ -84,4 +84,21 @@ test("all history uses days, weeks or months depending on its length", () => {
   assert.equal(allBucket(40), "day");
   assert.equal(allBucket(400), "week");
   assert.equal(allBucket(4000), "month");
+});
+
+test("daily step freshness uses Swedish dates and counts missing completed days", () => {
+  const points = seriesFor([row("steps", "2026-11-21", 5000), row("steps", "2026-11-30", 0)], "steps");
+  assert.deepEqual(stepCoverage("2026-11-20T23:00Z", points.slice(0, 1), "2026-11-30"), {
+    lastDay: "2026-11-21", stale: true, missingDays: 7,
+  });
+  assert.deepEqual(stepCoverage("2026-11-29T23:00Z", points, "2026-11-30"), {
+    lastDay: "2026-11-30", stale: false, missingDays: 7,
+  });
+});
+
+test("step comparisons need 14 complete calendar days and ignore today", () => {
+  const rows = Array.from({ length: 15 }, (_, i) => row("steps", `2026-11-${16 + i}`, i === 14 ? 0 : 5000));
+  const points = seriesFor(rows, "steps");
+  assert.equal(completedStepDelta(points, "2026-11-30")!.pct, 0);
+  assert.equal(completedStepDelta(points.slice(1), "2026-11-30"), null);
 });

@@ -51,7 +51,26 @@ select public.gohealth_sync_health_v3('[{"source_id":"52000000-0000-4000-8000-00
 select pg_temp.history_claim(1);
 select pg_temp.history_assert((select (value->>'count')::int=650 from jsonb_array_elements(public.clinician_health_v3('41000000-0000-4000-8000-000000000001')->'metrics') where value->>'kind'='future.unlisted-metric'),'deletions survive reimport');
 select pg_temp.history_assert(not exists(select 1 from jsonb_array_elements(public.clinician_health_v3('41000000-0000-4000-8000-000000000001')->'metrics') where value->>'kind'='heart-rate'),'legacy and new raw copies both hidden after deletion');
+
+-- Legacy and current apps share one source ID per Swedish day, including DST boundaries.
+select pg_temp.history_claim(2);
+select public.gohealth_ingest_vitals_v2(
+  '[{"source_id":"52000000-0000-4000-8000-000000000003","kind":"steps","value":3000,"unit":"count","definition":"steps-daily","start_at":"2025-03-29T23:00:00Z","end_at":"2025-03-30T22:00:00Z","calendar_day":"2025-03-30","source":"Synthetic"}]','[]');
+create function pg_temp.steps_sample(v int, observed text, endpoint text) returns jsonb language sql as $$
+select jsonb_build_array(jsonb_build_object(
+  'source_id','52000000-0000-4000-8000-000000000003','kind','steps','value',v,'unit','count',
+  'definition','steps-daily','start_at','2025-03-29T23:00:00Z','end_at',endpoint,'source','Synthetic',
+  'metadata',jsonb_build_object('observed_at',observed)
+))$$;
+select public.gohealth_sync_health_v3(pg_temp.steps_sample(4000,'2025-04-01T12:00:00Z','2025-03-30T21:59:59Z'),'[]');
+select public.gohealth_sync_health_v3(pg_temp.steps_sample(0,'2025-04-02T12:00:00Z','2025-03-30T21:59:59Z'),'[]');
+select public.gohealth_sync_health_v3(pg_temp.steps_sample(4000,'2025-04-01T12:00:00Z','2025-03-30T21:59:59Z'),'[]');
+select pg_temp.history_reject($q$select public.gohealth_sync_health_v3(pg_temp.steps_sample(32,'2025-04-03T12:00:00Z','2025-03-30T22:00:00Z'),'[]')$q$, '22023');
 reset role;
+select pg_temp.history_assert((select count(*) = 1 and min(day) = '2025-03-30' and max(total) = 0
+  from clinical_private.health_daily where kind='steps' and patient_id='41000000-0000-4000-8000-000000000001'),
+  'the latest daily correction replaces the legacy sample in the correct Swedish day without duplicates');
+select pg_temp.history_claim(1);
 update clinical_private.assignments set active=false where patient_id='41000000-0000-4000-8000-000000000001';
 set local role authenticated;
 select pg_temp.history_reject($q$select public.clinician_health_v3('41000000-0000-4000-8000-000000000001','future.unlisted-metric',null,'raw')$q$);
