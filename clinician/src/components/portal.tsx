@@ -1,5 +1,8 @@
 "use client";
 import { VitalsWorkspace, type VitalRange } from "@/components/vitals-workspace";
+import { PatientSummary } from "@/components/patient-summary";
+import { comparisonDays } from "@/lib/patient-summary";
+import { rowsFromVitals } from "@/lib/vitals-trend";
 import { ClinicianHome } from "@/components/clinician-home";
 import { ClinicianNews } from "@/components/clinician-news";
 import { newsSources, type NewsAgency } from "@/lib/news";
@@ -608,7 +611,7 @@ export function Portal({
     navigate({ patientId, tab: target, metric: null, range: 30 });
     if (retry) void loadPatient(patientId);
   }
-  async function reload(patientId: string, token: number) {
+  const reload = useCallback(async (patientId: string, token: number) => {
     if (token !== requestId.current) return;
     const data = demo
       ? demoCache.current.get(patientId)
@@ -618,7 +621,18 @@ export function Portal({
         });
     if (data && token === requestId.current) setDetail(data);
     void loadAttest();
-  }
+  }, [demo, loadAttest]);
+  const summaryPatientId = detail?.patient.id;
+  const demoSummaryVitals = demo ? detail?.vitals : undefined;
+  const loadSummaryTrend = useCallback((signal: AbortSignal) => {
+    const days = comparisonDays * 2 + 1;
+    return demo
+      ? Promise.resolve({ days, series: rowsFromVitals(demoSummaryVitals ?? []) })
+      : api("clinical", { action: "vitals_trend", patientId: summaryPatientId, days }, signal);
+  }, [demo, demoSummaryVitals, summaryPatientId]);
+  const refreshSummary = useCallback(async () => {
+    if (summaryPatientId) await reload(summaryPatientId, requestId.current);
+  }, [reload, summaryPatientId]);
   function storeDemo(data: PatientDetail) {
     demoCache.current.set(data.patient.id, data);
     setDemoTick((t) => t + 1);
@@ -1242,6 +1256,9 @@ export function Portal({
                       Konsultera med en kollega
                     </button>
                   </div>
+                  <PatientSummary key={detail.patient.id} records={detail.records} load={loadSummaryTrend}
+                    onRefresh={refreshSummary} onLabs={() => setTab("lab")}
+                    onMetric={(metric) => navigate({ tab: "vitals", metric, range: 90 })} />
                   <div className="stats">
                     <Stat
                       label="Publicerade svar"

@@ -776,6 +776,9 @@ tbody tr:last-child td {
   grid-template-columns: 1.25fr 1fr;
   gap: 21px;
 }
+.overview-grid > .panel {
+  min-width: 0;
+}
 .tinted {
   background: #f4eff5;
 }
