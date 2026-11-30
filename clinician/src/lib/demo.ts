@@ -1,5 +1,13 @@
 import type { ClinicalRecord, Patient, PatientDetail } from "./model";
 import type { HomeData } from "./clinician-home";
+
+/** `n` days before today, at the given UTC hour. Keeps the demo's trend tiles live instead of tied to a fixed date. */
+function demoDay(n: number, hour = 6): Date {
+  const d = new Date();
+  d.setUTCHours(hour, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d;
+}
 export const demoPatients: Patient[] = [
   {
     id: "00000000-0000-4000-8000-000000000001",
@@ -132,28 +140,54 @@ export function demoDetail(patient: Patient): PatientDetail {
     patient,
     records: active ? [record, followUp, mr, draft] : [],
     vitals: active
-      ? Array.from({ length: 14 }, (_, i) => ({
-          id: `demo-${i}`,
-          kind: "resting-heart-rate",
-          value: 58 + [3, 0, 2, 1, 4, 2, 0][i % 7],
-          unit: "beats/min",
-          start_at: new Date(Date.UTC(2026, 10, 17 - i, 6)).toISOString(),
-          end_at: new Date(Date.UTC(2026, 10, 17 - i, 6)).toISOString(),
-          source: "Syntetisk klocka",
-          definition: "resting-heart-rate",
-          deleted_at: null,
-        })).concat(Array.from({ length: 14 }, (_, i) => ({
-          id: `demo-steps-${i}`,
-          kind: "steps",
-          value: 7000 + [1263, 630, -1490, 320, 903, -550, 1400][i % 7],
-          unit: "count",
-          start_at: new Date(Date.UTC(2026, 10, 17 - i)).toISOString(),
-          end_at: new Date(Date.UTC(2026, 10, 18 - i)).toISOString(),
-          calendar_day: new Date(Date.UTC(2026, 10, 17 - i)).toISOString().slice(0, 10),
-          source: "Syntetiska steg från Apple Hälsa",
-          definition: "steps-daily",
-          deleted_at: null,
-        }))).concat(([
+      ? // Resting heart rate, steps and sleep span 60 days so the patient assistant's two 30-day windows are
+        // both comparable: each trends toward the matching deviation already shown on the start page.
+        Array.from({ length: 60 }, (_, idx) => {
+          const n = 60 - idx;
+          const at = demoDay(n);
+          return {
+            id: `demo-rhr-${n}`,
+            kind: "resting-heart-rate",
+            value: (n > 30 ? 62 : 71) + [3, 0, 2, 1, 4, 2, 0][idx % 7],
+            unit: "beats/min",
+            start_at: at.toISOString(),
+            end_at: at.toISOString(),
+            source: "Syntetisk klocka",
+            definition: "resting-heart-rate",
+            deleted_at: null,
+          };
+        }).concat(Array.from({ length: 60 }, (_, idx) => {
+          const n = 60 - idx;
+          const start = demoDay(n, 0);
+          return {
+            id: `demo-steps-${n}`,
+            kind: "steps",
+            value: Math.max(0, (n > 30 ? 6500 : 8200) + [1263, 630, -1490, 320, 903, -550, 1400][idx % 7]),
+            unit: "count",
+            start_at: start.toISOString(),
+            end_at: demoDay(n - 1, 0).toISOString(),
+            calendar_day: start.toISOString().slice(0, 10),
+            source: "Syntetiska steg från Apple Hälsa",
+            definition: "steps-daily",
+            deleted_at: null,
+          };
+        })).concat(Array.from({ length: 60 }, (_, idx) => {
+          const n = 60 - idx;
+          const minutes = (n > 30 ? 440 : 410) + [-14, 8, -6, 12, -9, 5, -3][idx % 7];
+          const start = demoDay(n, 23);
+          return {
+            id: `demo-sleep-${n}`,
+            kind: "sleep",
+            value: minutes * 60,
+            unit: "s",
+            start_at: start.toISOString(),
+            end_at: new Date(start.getTime() + minutes * 60000).toISOString(),
+            calendar_day: demoDay(n).toISOString().slice(0, 10),
+            source: "Syntetisk klocka",
+            definition: "sleep",
+            deleted_at: null,
+          };
+        })).concat(([
           ["hrv", "ms", [48, 52, 45, 50, 55, 47, 51], 1],
           ["weight", "kg", [82.4, 82.1, 82.3, 81.9, 81.8, 82.0, 81.7], 1],
           ["oxygen", "%", [97, 98, 97, 96, 98, 97, 98], 1],

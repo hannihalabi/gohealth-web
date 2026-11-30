@@ -19,7 +19,20 @@ test("summary compares completed Swedish dates with equal windows and excludes r
   const steps = result.metrics.find((m) => m.kind === "steps")!;
   assert.equal(steps.difference, 1500);
   assert.equal(steps.recent?.days, 30);
+  assert.equal(steps.tone, "good");
   assert.equal(result.metrics.find((m) => m.kind === "sleep")?.difference, 30);
+});
+
+test("tone follows whether the direction is good for that metric", () => {
+  const values = Array.from({ length: 60 }, (_, i) => row(addDays(today, i - 60), i < 30 ? 6000 : 4000, "steps"))
+    .concat(Array.from({ length: 60 }, (_, i) => row(addDays(today, i - 60), i < 30 ? 65 : 55, "resting-heart-rate")));
+  const result = patientTrends(values, today);
+  // Fewer steps than before is a watch; a lower resting heart rate is good.
+  assert.equal(result.metrics.find((m) => m.kind === "steps")?.tone, "watch");
+  assert.equal(result.metrics.find((m) => m.kind === "resting-heart-rate")?.tone, "good");
+  const unchanged = patientTrends(Array.from({ length: 60 }, (_, i) => row(addDays(today, i - 60), 5000)), today);
+  assert.equal(unchanged.metrics.find((m) => m.kind === "steps")?.tone, "steady");
+  assert.equal(unchanged.metrics.find((m) => m.kind === "steps")?.sparkline.length, 60);
 });
 
 test("old or sparse records suppress a directional comparison", () => {

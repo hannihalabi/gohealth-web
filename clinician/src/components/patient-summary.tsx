@@ -1,19 +1,73 @@
 "use client";
-import { Activity, ArrowRight, RefreshCw, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowRight, Minus, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AssistantAvatar } from "@/components/assistant-avatar";
 import type { ClinicalRecord } from "@/lib/model";
-import { comparisonDays, minimumComparisonDays, patientTrends, recentLabSummary } from "@/lib/patient-summary";
+import { comparisonDays, minimumComparisonDays, patientTrends, recentLabSummary, type SummaryTone } from "@/lib/patient-summary";
 import type { TrendResponse } from "@/lib/vitals-trend";
 import "./patient-summary.css";
 
-const formatDay = new Intl.DateTimeFormat("sv-SE", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Stockholm" });
+const formatDay = new Intl.DateTimeFormat("sv-SE", { day: "numeric", month: "short", timeZone: "Europe/Stockholm" });
 const day = (value: string) => formatDay.format(new Date(value));
 const number = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 0 });
-const description = {
-  sleep: (amount: string, direction: string) => `Den registrerade sömnen var i snitt ${amount} minuter ${direction} per natt.`,
-  steps: (amount: string, direction: string) => `Patienten tog i snitt ${amount} ${direction} steg per dag.`,
-  "resting-heart-rate": (amount: string, direction: string) => `Vilopulsen var i snitt ${amount} slag per minut ${direction}.`,
-};
+
+type Metric = ReturnType<typeof patientTrends>["metrics"][number];
+
+/** A trend line drawn from the raw daily values; decorative, so it is hidden from assistive tech. */
+function Sparkline({ values, tone }: { values: number[]; tone: SummaryTone }) {
+  if (values.length < 2) return <div className="ps-spark ps-spark-empty" aria-hidden="true" />;
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = Math.max(max - min, 1e-6);
+  const points = values.map((v, i) => [
+    (i / (values.length - 1)) * 100,
+    18 - ((v - min) / span) * 16,
+  ] as const);
+  const line = points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const area = `0,18 ${line} 100,18`;
+  return (
+    <svg viewBox="0 0 100 18" preserveAspectRatio="none" className={"ps-spark ps-tone-" + (tone ?? "steady")} aria-hidden="true">
+      <polygon points={area} className="ps-spark-fill" />
+      <polyline points={line} className="ps-spark-line" />
+    </svg>
+  );
+}
+
+function ToneIcon({ tone }: { tone: SummaryTone }) {
+  if (tone === "good") return <TrendingUp size={13} aria-hidden="true" />;
+  if (tone === "watch") return <TrendingDown size={13} aria-hidden="true" />;
+  if (tone === "steady") return <Minus size={13} aria-hidden="true" />;
+  return null;
+}
+
+function MetricTile({ metric, onOpen }: { metric: Metric; onOpen: () => void }) {
+  const tone = metric.tone;
+  const empty = metric.difference === null;
+  return (
+    <button type="button" className={"ps-tile" + (tone ? ` ps-tone-${tone}` : " ps-tone-empty")} onClick={onOpen}>
+      <span className="ps-tile-top">
+        <span className="ps-tile-title">{metric.title}</span>
+        {!empty && (
+          <span className="ps-delta">
+            <ToneIcon tone={tone} />
+            {Math.abs(metric.difference!)} {metric.unit}
+          </span>
+        )}
+      </span>
+      {metric.recent ? (
+        <strong className="ps-tile-value">
+          {number.format(metric.recent.avg / metric.divisor)} <small>{metric.unit}</small>
+        </strong>
+      ) : (
+        <strong className="ps-tile-value ps-muted">—</strong>
+      )}
+      {empty ? (
+        <span className="ps-tile-hint">{metric.stale ? "Ingen mätning senaste veckan" : "För kort mätperiod ännu"}</span>
+      ) : (
+        <Sparkline values={metric.sparkline} tone={tone} />
+      )}
+    </button>
+  );
+}
 
 export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
   records: ClinicalRecord[];
@@ -26,6 +80,7 @@ export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
+  const [poke, setPoke] = useState(0);
 
   useEffect(() => {
     const request = new AbortController();
@@ -40,84 +95,94 @@ export function PatientSummary({ records, load, onRefresh, onMetric, onLabs }: {
       } catch {
         if (!request.signal.aborted) {
           setTrend(null);
-          setError("Sammanfattningen kunde inte uppdateras. Försök igen.");
+          setError("Sammanfattningen kunde inte uppdateras.");
         }
       } finally {
         if (!request.signal.aborted) setLoading(false);
       }
     })();
     return () => request.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, onRefresh, version]);
 
   const { priorStart, priorEnd, recentStart, recentEnd, metrics } = patientTrends(trend?.series ?? []);
-  const comparable = metrics.filter((metric) => metric.difference !== null);
-  const changes = comparable.filter((metric) => metric.difference !== 0);
+  const changes = metrics.filter((metric) => metric.difference !== null && metric.tone !== "steady");
   const { deviations: labs, comparableResults } = recentLabSummary(records);
+  const refresh = () => {
+    setPoke((p) => p + 1);
+    setVersion((v) => v + 1);
+  };
 
   return (
-    <section className="panel patient-summary" aria-labelledby="patient-summary-title" aria-busy={loading}>
-      <header className="patient-summary-head">
-        <span className="patient-summary-icon"><Sparkles size={19} aria-hidden="true" /></span>
-        <div>
-          <h2 id="patient-summary-title">Patientassistenten</h2>
-          <p>Automatisk sammanfattning av delade mätvärden och publicerade provsvar.</p>
+    <section className="panel ps" aria-labelledby="ps-title" aria-busy={loading}>
+      <header className="ps-head">
+        <span className="ps-avatar">
+          <AssistantAvatar mood={loading ? "busy" : labs.length ? "alert" : "calm"} talking={loading} onPoke={refresh} />
+        </span>
+        <div className="ps-head-text">
+          <h2 id="ps-title">Patientassistenten</h2>
+          <p title={`Jämförelsen kräver minst ${minimumComparisonDays} dagar med data i varje period.`}>
+            {day(recentStart)}–{day(recentEnd)} jämfört med {day(priorStart)}–{day(priorEnd)}
+          </p>
         </div>
-        <button type="button" className="button secondary" onClick={() => setVersion((value) => value + 1)} disabled={loading}>
-          <RefreshCw size={15} aria-hidden="true" /> Uppdatera sammanfattning
+        <button type="button" className="ps-refresh" onClick={refresh} disabled={loading}
+          aria-label="Uppdatera sammanfattning" title="Uppdatera sammanfattning">
+          <RefreshCw size={15} className={loading ? "ps-spin" : undefined} aria-hidden="true" />
         </button>
       </header>
-      {loading && <p role="status">Hämtar patientens trender…</p>}
-      {error && <p className="alert error" role="alert">{error}</p>}
-      {trend && (
-        <>
-          <div className="patient-summary-period">
-            <h3>Förändring mellan två perioder</h3>
-            <p>{day(recentStart)} – {day(recentEnd)} jämfört med {day(priorStart)} – {day(priorEnd)}</p>
-          </div>
-          <p className="patient-summary-lead">
-            {changes.length ? changes.map((metric) => {
-              const amount = metric.difference ?? 0;
-              return description[metric.kind](number.format(Math.abs(amount)), amount > 0 ? metric.increase : metric.decrease);
-            }).join(" ") : comparable.length ? "De jämförbara värdena ligger på samma avrundade nivå i båda perioderna." : "Underlaget räcker ännu inte för att jämföra perioderna."}
-          </p>
-          <ul className="patient-summary-metrics">
-            {metrics.map((metric) => (
-              <li key={metric.kind}>
-                <span className="patient-summary-metric-title">{metric.title}</span>
-                {metric.recent && <strong>{number.format(metric.recent.avg / metric.divisor)} {metric.unit}</strong>}
-                {metric.difference !== null && metric.previous && <p>Tidigare {number.format(metric.previous.avg / metric.divisor)} {metric.unit}</p>}
-                <small>{metric.recent?.days ?? 0} av {comparisonDays} dagar nu · {metric.previous?.days ?? 0} av {comparisonDays} tidigare</small>
-                {metric.recent && <small>Senaste dag i perioden {day(metric.recent.latest.day)}</small>}
-                {metric.difference === null && <small className="patient-summary-gap">{metric.stale ? "Mätning saknas de senaste sju avslutade dygnen" : "För få dagar för jämförelse"}</small>}
-                <button type="button" className="text-button" onClick={() => onMetric(metric.kind)}>
-                  <Activity size={14} aria-hidden="true" /> Visa {metric.title.toLocaleLowerCase("sv-SE")}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="patient-summary-note">Jämförelsen använder avslutade dygn i svensk tid och kräver minst {minimumComparisonDays} dagar med data i varje period.</p>
-        </>
+
+      {error && (
+        <p className="ps-error" role="alert">
+          {error} <button type="button" onClick={refresh}>Försök igen</button>
+        </p>
       )}
-      <div className="patient-summary-followup">
-        <div>
-          <h3>Provsvar utanför registrerad referens</h3>
+
+      <div className="ps-tiles">
+        {loading && !trend
+          ? metrics.map((metric) => <div key={metric.kind} className="ps-tile ps-tile-skeleton" aria-hidden="true" />)
+          : metrics.map((metric) => (
+              <MetricTile key={metric.kind} metric={metric} onOpen={() => onMetric(metric.kind)} />
+            ))}
+      </div>
+
+      <div className="ps-split">
+        <div className="ps-labs">
+          <div className="ps-row-head">
+            <h3>
+              Blodprov utanför referens
+              {labs.length > 0 && <span className="ps-count">{labs.length}</span>}
+            </h3>
+            <button type="button" className="ps-link" onClick={onLabs}>
+              Alla provsvar <ArrowRight size={13} aria-hidden="true" />
+            </button>
+          </div>
           {labs.length > 0 ? (
-            <ul>{labs.slice(0, 3).map(({ observation, record, key }) => (
-              <li key={key}><strong>{observation.name}</strong> · {observation.value} {observation.unit} · {day(record.payload.sampledAt)} · {record.payload.source}</li>
-            ))}</ul>
-          ) : <p>{comparableResults
-            ? "Inga värden utanför referens bland de senaste jämförbara provsvaren per analys under de senaste 30 dagarna."
-            : "Inga aktuella publicerade provsvar med bedömbart referensintervall."}</p>}
-          <button type="button" className="text-button" onClick={onLabs}>Visa blodprover <ArrowRight size={14} aria-hidden="true" />{labs.length > 3 && ` · ${labs.length} avvikelser`}</button>
+            <ul className="ps-chips">
+              {labs.slice(0, 4).map(({ observation, key }) => (
+                <li key={key} className="ps-chip">
+                  <AlertCircle size={11} aria-hidden="true" />
+                  {observation.name} <b>{observation.value} {observation.unit}</b>
+                </li>
+              ))}
+              {labs.length > 4 && <li className="ps-chip ps-chip-more">+{labs.length - 4}</li>}
+            </ul>
+          ) : (
+            <p className="ps-muted-line">
+              {comparableResults ? "Alla jämförbara provsvar ligger inom referens." : "Inga bedömbara provsvar senaste 30 dagarna."}
+            </p>
+          )}
         </div>
-        <div>
-          <h3>Att följa upp i samtalet</h3>
+
+        <div className="ps-talk">
+          <h3>Till samtalet</h3>
           {changes.length || labs.length ? (
             <ul>
-              {changes.map((metric) => <li key={metric.kind}>{metric.question}</li>)}
-              {!!labs.length && <li>Gå igenom avvikande provsvar med patienten och bedöm behovet av uppföljning utifrån provkällan och övriga fynd.</li>}
+              {changes.slice(0, 2).map((metric) => <li key={metric.kind}>{metric.question}</li>)}
+              {!!labs.length && <li>Gå igenom avvikande provsvar och bedöm uppföljning.</li>}
             </ul>
-          ) : <p>Stäm av patientens egen upplevelse och om mätningarna speglar en vanlig vardag.</p>}
+          ) : (
+            <p className="ps-muted-line">Stäm av hur patienten själv upplever måendet.</p>
+          )}
         </div>
       </div>
     </section>

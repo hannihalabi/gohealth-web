@@ -7,12 +7,18 @@ export const minimumComparisonDays = 21;
 
 const measures = [
   { kind: "sleep", title: "Registrerad sömn", divisor: 60, unit: "min/natt", increase: "längre", decrease: "kortare",
+    /** 1: more is good (longer sleep), -1: less is good. */
+    goodDirection: 1,
     question: "Hur har sömnvanor och upplevd återhämtning förändrats under perioden?" },
   { kind: "steps", title: "Steg per dag", divisor: 1, unit: "steg/dag", increase: "fler", decrease: "färre",
+    goodDirection: 1,
     question: "Vad har påverkat vardagsrörelsen och vilket aktivitetsmål känns möjligt för patienten?" },
   { kind: "resting-heart-rate", title: "Vilopuls", divisor: 1, unit: "slag/min", increase: "högre", decrease: "lägre",
+    goodDirection: -1,
     question: "Har symtom, återhämtning eller sättet att mäta vilopulsen förändrats?" },
 ] as const;
+
+export type SummaryTone = "good" | "watch" | "steady" | null;
 
 export function patientTrends(rows: TrendRow[], today = stockholmDate()) {
   const priorStart = addDays(today, -comparisonDays * 2);
@@ -26,7 +32,11 @@ export function patientTrends(rows: TrendRow[], today = stockholmDate()) {
     const hasCoverage = recent && previous && recent.days >= minimumComparisonDays && previous.days >= minimumComparisonDays;
     const stale = !!recent && recent.latest.day < addDays(today, -7);
     const difference = hasCoverage && !stale ? Math.round(recent.avg / measure.divisor) - Math.round(previous.avg / measure.divisor) : null;
-    return { ...measure, recent, previous, difference, stale };
+    const tone: SummaryTone = difference === null ? null : difference === 0 ? "steady"
+      : Math.sign(difference) === measure.goodDirection ? "good" : "watch";
+    // A compact trend for the sparkline: one point per day across both windows, missing days left as gaps.
+    const sparkline = points.filter(({ day }) => day >= priorStart && day <= recentEnd).map((point) => point.value / measure.divisor);
+    return { ...measure, recent, previous, difference, stale, tone, sparkline };
   });
   return { priorStart, priorEnd, recentStart, recentEnd, metrics };
 }
