@@ -177,7 +177,7 @@ export function validatePayload(kind: Kind, payload: unknown) {
   return record;
 }
 export function normalizeSearch(value: string) {
-  return value.trim().replace(/^(\d{8})[-+ ]?(\d{4})$/, "$1$2");
+  return value.trim().replace(/^(\d{6}|\d{8})[-+ ](\d{0,4})$/, "$1$2");
 }
 export function parseLocalDateTime(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec(value);

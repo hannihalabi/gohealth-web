@@ -73,7 +73,7 @@ export function PatientSearch({ inputRef, findPatients, isLocked, onOpen }: {
         }
       }}>
       <Search size={16} aria-hidden="true" />
-      <input ref={inputRef} role="combobox" aria-label="Sök patient" placeholder="Sök patient…"
+      <input ref={inputRef} role="combobox" aria-label="Sök patient" placeholder="Namn eller personnummer…"
         aria-autocomplete="list" aria-expanded={expanded}
         aria-controls={expanded ? "clinical-search-results" : undefined}
         aria-activedescendant={expanded && activePatient ? `clinical-search-option-${active}` : undefined}
@@ -107,7 +107,7 @@ export function PatientSearch({ inputRef, findPatients, isLocked, onOpen }: {
         <div className="clinical-search-popup">
           {!current ? <p role="status">Söker patienter…</p> : current.error ? (
             <p role="status">{current.error}</p>
-          ) : !matches.length ? <p role="status">Inga patienter matchar sökningen.</p> : null}
+          ) : !matches.length ? <p role="status">{/^\d{2,5}$/.test(term) ? "Ange minst sex siffror för att söka på personnummer." : "Inga patienter matchar sökningen."}</p> : null}
           <ul id="clinical-search-results" role="listbox" aria-label="Patientträffar" aria-busy={!current}>
             {matches.map((patient, index) => {
               const locked = isLocked(patient);

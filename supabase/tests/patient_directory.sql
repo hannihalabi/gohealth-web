@@ -26,10 +26,10 @@ insert into clinical_private.staff(user_id, organization_id, display_name, role)
   ('d6000000-0000-4000-8000-000000000002', 'd8000000-0000-4000-8000-000000000001', 'Nurse B', 'nurse'),
   ('d6000000-0000-4000-8000-000000000003', 'd8000000-0000-4000-8000-000000000001', 'Doctor C', 'doctor');
 insert into clinical_private.patients(id, display_name, identity_label, identity_verified) values
-  ('d9000000-0000-4000-8000-000000000001', 'Anna Ett', 'DIR-1', true),
+  ('d9000000-0000-4000-8000-000000000001', 'Anna Ett', '0013320001', true),
   ('d9000000-0000-4000-8000-000000000002', 'Berit Två', 'DIR-2', true),
-  ('d9000000-0000-4000-8000-000000000003', 'Cecilia Tre', 'DIR-3', true),
-  ('d9000000-0000-4000-8000-000000000004', 'Dora Annan klinik', 'DIR-4', true);
+  ('d9000000-0000-4000-8000-000000000003', 'Cecilia Tre', '20001332-0002', true),
+  ('d9000000-0000-4000-8000-000000000004', 'Dora Annan klinik', '200013320003', true);
 insert into clinical_private.organization_patients(organization_id, patient_id) values
   ('d8000000-0000-4000-8000-000000000001', 'd9000000-0000-4000-8000-000000000001'),
   ('d8000000-0000-4000-8000-000000000001', 'd9000000-0000-4000-8000-000000000002'),
@@ -50,6 +50,16 @@ select pg_temp.pd_assert((select r->'doctors' = '["Doctor C"]'::jsonb and not (r
 select pg_temp.pd_assert((select r->'doctors' = '[]'::jsonb from jsonb_array_elements(public.clinician_patient_directory('', 'all')) r where r->>'display_name' = 'Cecilia Tre'), 'a patient without a doctor has an empty list');
 select pg_temp.pd_assert((select count(*) = 1 from jsonb_array_elements(public.clinician_patient_directory('cecilia', 'all')) r), 'name search works');
 select pg_temp.pd_assert((select count(*) = 1 from jsonb_array_elements(public.clinician_patient_directory('DIR-2', 'all')) r), 'exact identity search works');
+select pg_temp.pd_assert((select count(*) = 2 from jsonb_array_elements(public.clinician_patient_directory('001332', 'all'))), 'six digits match both stored formats within the clinic');
+select pg_temp.pd_assert((select count(*) = 1 from jsonb_array_elements(public.clinician_patient_directory('001332', 'mine'))), 'numeric prefix respects patient assignment');
+select pg_temp.pd_assert((select count(*) = 2 from jsonb_array_elements(public.clinician_patient_directory('20001332', 'all'))), 'eight digit birth date matches both formats');
+select pg_temp.pd_assert((select count(*) = 2 from jsonb_array_elements(public.clinician_patient_directory('001332-00', 'all'))), 'partial ten digit number accepts a separator');
+select pg_temp.pd_assert((select count(*) = 1 and min(r->>'display_name') = 'Anna Ett'
+  from jsonb_array_elements(public.clinician_patient_directory('20001332-0001', 'all')) r), 'twelve digit number matches existing ten digit storage');
+select pg_temp.pd_assert((select count(*) = 1 and min(r->>'display_name') = 'Cecilia Tre'
+  from jsonb_array_elements(public.clinician_patient_directory('001332+0002', 'all')) r), 'ten digit number with plus matches formatted twelve digit storage');
+select pg_temp.pd_assert(public.clinician_patient_directory('19001332-0002', 'all') = '[]'::jsonb, 'full twelve digit match respects a stored century');
+select pg_temp.pd_assert(public.clinician_patient_directory('00133', 'all') = '[]'::jsonb, 'short numeric fragments do not match identity prefixes');
 select pg_temp.pd_denied($q$select public.clinician_patient_directory('', 'everything')$q$, '22023', 'unknown scope');
 select pg_temp.pd_claims(2);
 select pg_temp.pd_assert((select count(*) = 1 and (min(r->>'display_name') = 'Berit Två') from jsonb_array_elements(public.clinician_patient_directory('', 'mine')) r), 'a nurse sees their own patients');

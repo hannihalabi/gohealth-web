@@ -101,6 +101,9 @@ test("CSRF origin checks compare full origins and reject absent origins", () => 
     true,
   );
   assert.equal(normalizeSearch("19900101-1234"), "199001011234");
+  assert.equal(normalizeSearch(" 900101+1234 "), "9001011234");
+  assert.equal(normalizeSearch("900101-12"), "90010112");
+  assert.equal(normalizeSearch("TEST-0001"), "TEST-0001");
 });
 test("a correction supersedes only the intended published original", () => {
   const original = demoDetail(demoPatients[0]).records[0];

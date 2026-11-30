@@ -902,7 +902,7 @@ export function Portal({
                   <Search size={16} />
                   <input
                     aria-label="Filtrera patienter"
-                    placeholder="Filtrera på namn eller exakt personnummer…"
+                    placeholder="Filtrera på namn eller personnummer…"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     maxLength={120}
