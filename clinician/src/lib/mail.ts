@@ -26,13 +26,27 @@ export function transportFor(settings: MailSettings) {
   });
 }
 
+/**
+ * Where the patient's answer goes: the signer's login address, but only when it is on the clinic's own mail domain.
+ * A private address used for logging in is never shown to a patient.
+ */
+export function signerReplyTo(accountUser: string, signerEmail: string | null | undefined) {
+  const domain = (address: string) => /^[^@\s<>,;"]+@([^@\s<>,;"]+)$/.exec(address)?.[1].toLowerCase();
+  const own = domain(accountUser);
+  return signerEmail && own && domain(signerEmail) === own ? signerEmail : undefined;
+}
+
 /** The subject and text say nothing about the patient or the kind of certificate: that stays in the attachment. */
-export function certificateMessage(from: string, to: string, clinic: string, signer: string, fileName: string, pdf: Uint8Array) {
+export function certificateMessage(from: string, to: string, clinic: string, signer: string, fileName: string, pdf: Uint8Array, replyTo?: string) {
+  const questions = replyTo
+    ? `Svarar du på det här mejlet går svaret till ${signer}. Skriv inte uppgifter om din hälsa i mejl, utan använd GoHealth-appen för det.`
+    : "Har du frågor? Skriv till vårdteamet i GoHealth-appen. Svara inte på det här mejlet med uppgifter om din hälsa.";
   return {
     from,
     to,
+    ...(replyTo ? { replyTo } : {}),
     subject: "Ditt intyg från GoHealth",
-    text: `Hej!\n\nHär kommer intyget som ${signer} vid ${clinic} har utfärdat och signerat. Det finns bifogat som PDF.\n\nHar du frågor? Skriv till vårdteamet i GoHealth-appen. Svara inte på det här mejlet med uppgifter om din hälsa.\n\nHälsningar\n${clinic}`,
+    text: `Hej!\n\nHär kommer intyget som ${signer} vid ${clinic} har utfärdat och signerat. Det finns bifogat som PDF.\n\n${questions}\n\nHälsningar\n${clinic}`,
     attachments: [{ filename: fileName, content: Buffer.from(pdf), contentType: "application/pdf" }],
   };
 }

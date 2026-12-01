@@ -4,7 +4,7 @@ import { createTransport } from "nodemailer";
 import { PDFDocument } from "pdf-lib";
 import { renderCertificate, wrap, type CertificateInput } from "../src/lib/certificate-pdf";
 import { checkCertificate, labelHeight, layout, page, templateById, templates, type Template } from "../src/lib/certificates";
-import { certificateMessage, deliver, mailSettings } from "../src/lib/mail";
+import { certificateMessage, deliver, mailSettings, signerReplyTo } from "../src/lib/mail";
 
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const filled = (t: Template) => Object.fromEntries(t.fields.map((f) =>
@@ -64,4 +64,13 @@ test("mail needs configuration and carries no health data outside the attachment
   const transport = createTransport({ jsonTransport: true });
   await deliver(transport, message);
   await assert.rejects(deliver({ sendMail: async () => ({ rejected: ["p@example.invalid"] }) } as never, message), /rejected/);
+});
+
+test("answers go to the signer only on the clinic's own domain", () => {
+  assert.equal(signerReplyTo("lakare@clinic.invalid", "Henrik@Clinic.invalid"), "Henrik@Clinic.invalid");
+  for (const other of ["henrik@private.invalid", "henrik@sub.clinic.invalid", "a@clinic.invalid, b@clinic.invalid", "", null, undefined])
+    assert.equal(signerReplyTo("lakare@clinic.invalid", other), undefined);
+  const message = certificateMessage("a@clinic.invalid", "p@example.invalid", "Mottagningen", "Dr. Test", "i.pdf", new Uint8Array([1]), "dr@clinic.invalid");
+  assert.equal(message.replyTo, "dr@clinic.invalid");
+  assert.match(message.text, /svaret till Dr\. Test/);
 });

@@ -5,7 +5,7 @@ import {
   CertificateError, certificateFileName, emailSchema, signatureSchema, templateById, todayInStockholm,
   type CertificateContext,
 } from "@/lib/certificates";
-import { certificateMessage, deliver, mailSettings, transportFor, type MailSettings } from "@/lib/mail";
+import { certificateMessage, deliver, mailSettings, signerReplyTo, transportFor, type MailSettings } from "@/lib/mail";
 import { ApiError, authorized, failure, json, requestBody } from "@/lib/server";
 
 const command = z.discriminatedUnion("action", [
@@ -39,13 +39,22 @@ function requireMail() {
   return settings;
 }
 
+/** The e-mail of a signer who is not the person sending now. An ambiguous name gives none rather than a guess. */
+async function colleagueEmail(db: Db, name: string) {
+  const { data, error } = await db.rpc("clinician_colleagues");
+  if (error) return null;
+  const emails = new Set((data as { colleagues: { name: string; email: string | null }[] }).colleagues
+    .filter((c) => c.name === name).map((c) => c.email));
+  return emails.size === 1 ? [...emails][0] : null;
+}
+
 /** Mails a stored certificate and records the outcome. A failed one stays in the list and can be sent again. */
-async function send(db: Db, id: string, stored: Stored, settings: MailSettings) {
+async function send(db: Db, id: string, stored: Stored, settings: MailSettings, signerEmail: string | null | undefined) {
   const template = templateById(stored.template);
   if (!template) throw new ApiError(400, "Okänd blankett.");
   try {
     await deliver(transportFor(settings), certificateMessage(settings.from, stored.recipient, stored.clinic, stored.signedBy,
-      certificateFileName(template, stored.issued), Buffer.from(stored.pdf, "base64")));
+      certificateFileName(template, stored.issued), Buffer.from(stored.pdf, "base64"), signerReplyTo(settings.user, signerEmail)));
   } catch (error) {
     // Only the error code is logged: no address, no content.
     console.error("certificate mail failed", (error as { code?: string }).code ?? "unknown");
@@ -58,7 +67,7 @@ async function send(db: Db, id: string, stored: Stored, settings: MailSettings) 
 export async function POST(request: Request) {
   try {
     const body = command.parse(await requestBody(request));
-    const { db, session } = await authorized();
+    const { db, user, session } = await authorized();
     if (!(session.clinical ?? session.staff) || !portalSessionReady(session))
       throw new ApiError(403, "Logga in med ditt vårdgivarkonto för att fortsätta.");
     switch (body.action) {
@@ -68,7 +77,9 @@ export async function POST(request: Request) {
         return json(await call(db, "pdf", { id: body.id }));
       case "retry": {
         const settings = requireMail();
-        await send(db, body.id, await call<Stored>(db, "retry", { id: body.id, recipient: body.email }), settings);
+        const stored = await call<Stored>(db, "retry", { id: body.id, recipient: body.email });
+        // Someone else may be resending: the answer still goes to whoever signed.
+        await send(db, body.id, stored, settings, await colleagueEmail(db, stored.signedBy));
         return json({ ok: true });
       }
       case "send": {
@@ -87,7 +98,7 @@ export async function POST(request: Request) {
           patient: body.patientId, id: body.id, template: template.id, title: template.name,
           recipient: body.email, pdf: Buffer.from(pdf).toString("base64"),
         });
-        await send(db, body.id, stored, settings);
+        await send(db, body.id, stored, settings, user.email);
         return json({ ok: true });
       }
     }

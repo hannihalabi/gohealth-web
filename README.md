@@ -21,6 +21,6 @@ Vercel-projektet `gohealth-clinician` bygger från `clinician/` i det här repot
 Fliken **Skriv intyg** i patientvyn skapar en signerad PDF och mejlar den till patienten. Innan den används i produktion:
 
 1. Tillämpa `supabase/migrations/20261201160000_certificates.sql`.
-2. Ange `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` och `SMTP_FROM` som miljövariabler i Vercel. Utan dem skickas inget och portalen säger det.
+2. Ange `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` och `SMTP_FROM` som miljövariabler i Vercel. Utan dem skickas inget och portalen säger det. Patientens svar går till den signerande personens inloggningsadress, om den ligger på samma domän som `SMTP_USER`; annars till avsändarkontot.
 
 Mejlet går över TLS till SMTP-servern, men bilagan är inte krypterad för mottagaren. Signaturen är en ritad underskrift, inte en e-legitimation. Blanketterna är GoHealths egna och ersätter inte myndigheternas officiella blanketter.
