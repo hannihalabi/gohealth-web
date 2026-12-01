@@ -39,18 +39,31 @@ select.admin-org { padding: 6px 8px; border-radius: 8px; border: 1px solid var(-
   color: #fff;
   border-bottom-color: #94145d;
 }
-.clinical-workspace .admin-topbar :is(.admin-brand, .admin-brand i, .admin-crumb-sep, .topbar-user, .topbar-user strong, .topbar-user-admin) { color: inherit; }
+.clinical-workspace .admin-topbar :is(.admin-brand, .admin-brand i, .admin-crumb-sep, .topbar-user, .topbar-user strong, .topbar-user-admin, .admin-user) { color: inherit; }
 .clinical-workspace .admin-topbar .admin-brand .brand-mark { background: #fff; color: #a71668; }
 .clinical-workspace .admin-topbar .role-badge { box-shadow: 0 0 0 1px #ffffff66; }
 .clinical-workspace .admin-topbar .role-psychologist { color: #281c18; }
 .clinical-workspace .admin-topbar a:focus-visible { outline-color: #fff; }
 .clinical-workspace .admin-search:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+.clinical-workspace .admin-topbar .admin-user > summary { border-color: #ffffff55; }
+.clinical-workspace .admin-topbar .admin-user[open] > summary { background: #ffffff22; }
 
 /* Signed-in clinician next to the search field. */
 .topbar-user { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 0; }
 .topbar-user strong { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .topbar-user-admin { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; color: var(--plum); font-weight: 600; text-decoration: none; align-self: center; }
 @media (max-width: 760px) { .topbar-user-label, .topbar-user-admin { display: none; } }
+
+/* Account menu: a details/summary disclosure, closed on outside click or Escape by Portal's own listener. */
+.admin-user { position: relative; margin-left: 6px; }
+.admin-user > summary { list-style: none; cursor: pointer; }
+.admin-user > summary::-webkit-details-marker { display: none; }
+.admin-user[open] > summary { background: #00000008; }
+.admin-user-menu { position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 30; display: flex; flex-direction: column; gap: 2px;
+  min-width: 220px; padding: 10px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 26px #32233926; }
+.admin-user-email { margin: 0 0 8px; padding: 0 6px 8px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.admin-user-menu .text-button { width: 100%; justify-content: flex-start; padding: 7px 6px; border-radius: 7px; }
+.admin-user-menu .text-button:hover { background: #f5f2f6; }
 
 /* Patient search in the clinician header. */
 .clinical-search { position: relative; }

@@ -1,32 +1,37 @@
 import { z } from "zod";
 import { authorized, failure, json, requestBody, supabase } from "@/lib/server";
+import { changeOwnPassword, RecoveryError } from "@/lib/recovery";
 export const dynamic = "force-dynamic";
 export async function GET() {
   try {
-    const { session } = await authorized();
-    return json(session);
+    const { session, user } = await authorized();
+    return json({ ...session, email: user.email ?? undefined });
   } catch (e) {
     return failure(e);
   }
 }
+const command = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("login"), email: z.email(), password: z.string().max(200) }).strict(),
+  z.object({ action: z.literal("logout") }).strict(),
+  z.object({
+    action: z.literal("changePassword"),
+    password: z.string().min(12).max(200),
+    mfaCode: z.string().regex(/^\d{6}$/).optional(),
+  }).strict(),
+]);
 export async function POST(request: Request) {
   try {
-    const body = z
-      .object({
-        action: z.enum(["login", "logout"]),
-        email: z.email().optional(),
-        password: z.string().max(200).optional(),
-      })
-      .strict()
-      .parse(await requestBody(request));
+    const body = command.parse(await requestBody(request));
+    if (body.action === "changePassword") {
+      const { db, user } = await authorized();
+      return json(await changeOwnPassword(db.auth, { accountId: user.id, password: body.password, mfaCode: body.mfaCode }));
+    }
     const db = await supabase();
     if (body.action === "logout") {
       const { error } = await db.auth.signOut({ scope: "local" });
       if (error) throw error;
       return json({ ok: true });
     }
-    if (!body.email || !body.password)
-      return json({ error: "Ange e-postadress och lösenord." }, 400);
     const { error } = await db.auth.signInWithPassword({
       email: body.email,
       password: body.password,
@@ -50,6 +55,7 @@ export async function POST(request: Request) {
     }
     return json(session.data);
   } catch (e) {
+    if (e instanceof RecoveryError) return json({ error: e.message }, e.status);
     return failure(e);
   }
 }

@@ -37,6 +37,8 @@ import {
   LayoutDashboard,
   Lock,
   LockKeyhole,
+  LogOut,
+  Menu,
   MessageSquareText,
   Newspaper,
   MessagesSquare,
@@ -225,6 +227,7 @@ export function Portal({
           aal: "aal2",
           name: "Sofia · testadministratör",
           role: "doctor",
+          email: "sofia@example.invalid",
         }
       : null,
   );
@@ -639,6 +642,8 @@ export function Portal({
   // instead of the older four-kind snapshot, so the two numbers never disagree.
   const [sharedMetricCount, setSharedMetricCount] = useState<number | null>(null);
   useEffect(() => setSharedMetricCount(null), [summaryPatientId]);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const accountMenu = useRef<HTMLDetailsElement>(null);
   function storeDemo(data: PatientDetail) {
     demoCache.current.set(data.patient.id, data);
     setDemoTick((t) => t + 1);
@@ -871,7 +876,7 @@ export function Portal({
         <div className="topbar-user">
           <span className="topbar-user-label">Inloggad som:</span>
           <strong>{session.name}</strong>
-          <RoleBadge role={session.role} />
+          <RoleBadge role={session.role} short />
           {session.admin && (
             <a className="topbar-user-admin" href={demo ? "/demo/admin" : links.administration}>
               <ShieldCheck size={15} />
@@ -879,6 +884,20 @@ export function Portal({
             </a>
           )}
         </div>
+        <details className="admin-user" ref={accountMenu}>
+          <summary className="icon-button" aria-label="Kontoinställningar"><Menu size={18} /></summary>
+          <div className="admin-user-menu">
+            <p className="admin-user-email">{session.email || "Ingen e-postadress"}</p>
+            <button type="button" className="text-button" onClick={() => {
+              accountMenu.current?.removeAttribute("open");
+              setChangingPassword(true);
+            }}><Lock size={14} /> Byt lösenord</button>
+            <button type="button" className="text-button" onClick={() => {
+              accountMenu.current?.removeAttribute("open");
+              void logout();
+            }}><LogOut size={14} /> Logga ut</button>
+          </div>
+        </details>
       </header>
       <aside className="sidebar admin-rail">
         <nav id="clinical-navigation" aria-label="Vårdportalens meny">
@@ -1568,6 +1587,26 @@ export function Portal({
           </div>
         </Dialog>
       )}
+      {changingPassword && (
+        <ChangePasswordDialog
+          demo={demo}
+          onClose={(result) => {
+            setChangingPassword(false);
+            if (!result) return;
+            setNotice(result.message);
+            if (result.signedOut) {
+              requestId.current++;
+              listRequestId.current++;
+              clearPortalHistory(storageKey);
+              setDetail(null);
+              setPatients([]);
+              setEditor(null);
+              setPublishing(null);
+              setSession(null);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -2043,6 +2082,67 @@ function Dialog({
       </div>
       {children}
     </dialog>
+  );
+}
+
+function ChangePasswordDialog({ demo, onClose }: {
+  demo: boolean;
+  onClose: (result?: { message: string; signedOut: boolean }) => void;
+}) {
+  const [password, setPassword] = useState(""), [confirmation, setConfirmation] = useState("");
+  const [mfaCode, setMfaCode] = useState(""), [mfaNeeded, setMfaNeeded] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (password !== confirmation) {
+      setError("De två lösenorden behöver vara lika.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (demo) {
+        onClose({ message: "Lösenordet är ändrat i testmiljön. Inga uppgifter sparas.", signedOut: false });
+        return;
+      }
+      const result = await api("auth", { action: "changePassword", password, mfaCode: mfaCode || undefined });
+      onClose({
+        message: result.signedOut
+          ? "Lösenordet är ändrat och dina tidigare sessioner har avslutats. Logga in igen med ditt nya lösenord."
+          : "Lösenordet är ändrat, men utloggningen kunde inte bekräftas. Logga ut på dina andra enheter och logga in igen.",
+        signedOut: !!result.signedOut,
+      });
+    } catch (e) {
+      const message = (e as Error).message;
+      if (message === "Ange koden från kontots autentiseringsapp.") setMfaNeeded(true);
+      setError(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog title="Byt lösenord" onClose={() => onClose()}>
+      <form onSubmit={submit}>
+        {error && <div className="alert error" role="alert">{error}</div>}
+        <label>Nytt lösenord
+          <input type="password" autoComplete="new-password" autoFocus required minLength={12} maxLength={200}
+            value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <label>Bekräfta nytt lösenord
+          <input type="password" autoComplete="new-password" required minLength={12} maxLength={200}
+            value={confirmation} disabled={busy} onChange={(e) => setConfirmation(e.target.value)} />
+        </label>
+        {mfaNeeded && <label>Kod från kontots autentiseringsapp
+          <input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6}
+            value={mfaCode} disabled={busy} onChange={(e) => setMfaCode(e.target.value)} />
+        </label>}
+        <p className="muted">Dina tidigare inloggningar avslutas när lösenordet ändras.</p>
+        <div className="dialog-actions">
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onClose()}>Avbryt</button>
+          <button className="button primary" disabled={busy}>Spara nytt lösenord</button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 function Editor({

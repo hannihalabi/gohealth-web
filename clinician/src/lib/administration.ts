@@ -6,6 +6,14 @@ export const roleNames = {
   secretary: "Medicinsk sekreterare",
   admin: "Administratör",
 } as const;
+/** Compact labels for the same roles, used where the full name doesn't fit (e.g. the header badge). */
+export const roleShortNames = {
+  doctor: "Läk",
+  nurse: "Ssk",
+  psychologist: "Psyk",
+  secretary: "Sekr",
+  admin: "Adm",
+} as const;
 /** Clinical roles. Only doctors publish and see every patient in the clinic; the others work with assigned patients. */
 export const clinicalRoles = ["doctor", "nurse", "psychologist", "secretary"] as const;
 /** Roles that work in a doctor's team. */
@@ -22,6 +30,7 @@ export type PortalSession = {
   name: string;
   role: string;
   userId?: string;
+  email?: string;
   organizations?: { id: string; name: string }[];
 };
 export function portalSessionReady(session: Pick<PortalSession, "aal" | "mfa_required" | "password_session">) {
