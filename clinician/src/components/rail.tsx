@@ -34,10 +34,10 @@ export function useRail(key: string) {
     className: (state.collapsed ? " rail-collapsed" : "") + (dragging ? " rail-dragging" : ""),
     toggle: useCallback(() => setState((s) => ({ ...s, collapsed: !s.collapsed })), []),
     /**
-     * A menu item was clicked: clicking the page you are already on folds the rail away. Clicking around between
-     * pages never expands it back — a collapsed rail only opens again from the fold button, the grip, or a drag.
+     * A menu item was clicked: clicking the page you are already on toggles the rail (folds it away, or opens
+     * it back up). Clicking a different page just selects it, in whatever collapsed/expanded state the rail is in.
      */
-    navClick: useCallback((current: boolean) => setState((s) => (!s.collapsed && current ? { ...s, collapsed: true } : s)), []),
+    navClick: useCallback((current: boolean) => setState((s) => (current ? { ...s, collapsed: !s.collapsed } : s)), []),
     setWidth: useCallback((width: number, collapsed = false) => setState({ width: Math.min(MAX, Math.max(MIN, width)), collapsed }), []),
   };
 }
