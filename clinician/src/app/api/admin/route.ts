@@ -3,6 +3,7 @@ import { normalizeSearch } from "@/lib/model";
 import { overviewRequest } from "@/lib/overview";
 import { pipelineDecision, pipelineRequest } from "@/lib/pipeline";
 import { databaseHealthRequest } from "@/lib/database-health";
+import { leadershipRequest, setLeadershipRequest } from "@/lib/leadership";
 import { authorized, ApiError, failure, json, requestBody } from "@/lib/server";
 import { z } from "zod";
 
@@ -42,7 +43,11 @@ export async function POST(request: Request) {
                 ? announcementRequest.parse(input)
                 : input?.action === "activity"
                   ? activityRequest.parse(input)
-                  : administrationCommand.parse(input);
+                  : input?.action === "leadership"
+                    ? leadershipRequest.parse(input)
+                    : input?.action === "setLeadership"
+                      ? setLeadershipRequest.parse(input)
+                      : administrationCommand.parse(input);
     const { db, session } = await authorized();
     if (!session.admin || !portalSessionReady(session))
       throw new ApiError(403, "Logga in med ditt administratörskonto för att fortsätta.");
@@ -63,6 +68,21 @@ export async function POST(request: Request) {
         ...(result.data as object),
         ...(project ? { dashboardUrl: `https://supabase.com/dashboard/project/${project}` } : {}),
       });
+    }
+    if (body.action === "leadership") {
+      const result = await db.rpc("clinician_leadership", { p_organization_id: body.organizationId });
+      if (result.error) throw result.error;
+      return json(result.data);
+    }
+    if (body.action === "setLeadership") {
+      const result = await db.rpc("clinician_set_leadership", {
+        p_organization_id: body.organizationId,
+        p_role: body.role,
+        p_name: body.name,
+        p_revision: body.revision,
+      });
+      if (result.error) throw result.error;
+      return json(result.data);
     }
     if (body.action === "activity") {
       const { action: _a, organizationId, mode, ...args } = body;

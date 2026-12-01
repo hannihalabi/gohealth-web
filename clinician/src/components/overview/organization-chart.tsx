@@ -1,11 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Building2, HeartPulse, Network, RefreshCw, ShieldCheck, Stethoscope, Users, X } from "lucide-react";
+import { Building2, HeartPulse, Network, Pencil, RefreshCw, ShieldCheck, Stethoscope, Users, X } from "lucide-react";
 import { invitationState, type AdminCommand, type AdministrationData, type Member } from "@/lib/administration";
+import { leadershipTitles, withVacancies, type LeadershipEntry, type LeadershipRole } from "@/lib/leadership";
 import { RoleBadge } from "@/components/role-badge";
 import { DirectoryError, groupCareTeams, readOrganizationDirectory, type OrganizationDirectory } from "@/lib/organization-directory";
 import "./organization-chart.css";
+
+async function postAdmin(body: unknown) {
+  const r = await fetch("/api/admin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  const data = await r.json();
+  if (!r.ok) throw new DirectoryError(r.status, data.error || "Företagsledningen kunde inte nås.");
+  return data;
+}
+const demoLeadership: LeadershipEntry[] = [{ role: "ceo", name: "Hanni Halabi", revision: 1 }];
 
 type CareTeamCommand = Extract<AdminCommand, { action: "careTeam" }>;
 export function OrganizationChart({ organizationId, organizationName, demo, source, currentUserId, editing, onMember, onCareTeam }: {
@@ -19,11 +33,13 @@ export function OrganizationChart({ organizationId, organizationName, demo, sour
   onCareTeam: (command: CareTeamCommand) => Promise<void>;
 }) {
   const [directory, setDirectory] = useState<OrganizationDirectory | null>(null);
+  const [leadership, setLeadership] = useState<LeadershipEntry[] | null>(demo ? demoLeadership : null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [visible, setVisible] = useState<Record<string, number>>({ admin: 3, doctor: 6, unassigned: 3 });
   const [teamNurse, setTeamNurse] = useState<Member | null>(null);
+  const [editingRole, setEditingRole] = useState<LeadershipRole | null>(null);
   const latest = useRef(source);
   latest.current = source;
 
@@ -50,12 +66,17 @@ export function OrganizationChart({ organizationId, organizationName, demo, sour
             checkedAt: new Date().toISOString(),
           };
         } else {
-          next = await readOrganizationDirectory(organizationId, AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]));
+          const [directoryResult, leadershipResult] = await Promise.all([
+            readOrganizationDirectory(organizationId, AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])),
+            postAdmin({ action: "leadership", organizationId }) as Promise<LeadershipEntry[]>,
+          ]);
+          next = directoryResult;
+          if (!disposed) setLeadership(leadershipResult);
         }
         if (!disposed) { setDirectory(next); setError(""); }
       } catch (e) {
         if (!disposed) {
-          if (e instanceof DirectoryError && [401, 403].includes(e.status)) { setDirectory(null); setTeamNurse(null); }
+          if (e instanceof DirectoryError && [401, 403].includes(e.status)) { setDirectory(null); setLeadership(null); setTeamNurse(null); }
           setError(e instanceof Error ? e.message : "Teamet kunde inte hämtas.");
         }
       } finally { inFlight = false; if (!disposed) setBusy(false); }
@@ -73,11 +94,23 @@ export function OrganizationChart({ organizationId, organizationName, demo, sour
     };
   }, [organizationId, demo, source, refresh]);
 
+  const titles = withVacancies(leadership ?? []);
+  async function saveLeadership(role: LeadershipRole, name: string) {
+    const current = titles[role];
+    if (demo) {
+      setLeadership((value) => [...(value ?? []).filter((e) => e.role !== role), { role, name, revision: current.revision + 1 }]);
+    } else {
+      await postAdmin({ action: "setLeadership", organizationId, role, name, revision: current.revision });
+      setRefresh((value) => value + 1);
+    }
+    setEditingRole(null);
+  }
+
   return <>
-    <OrganizationChartView organizationName={organizationName} directory={directory} busy={busy} error={error}
+    <OrganizationChartView organizationName={organizationName} directory={directory} titles={leadership ? titles : null} busy={busy} error={error}
       currentUserId={currentUserId} editing={editing} visible={visible}
       onMore={(key) => setVisible((value) => ({ ...value, [key]: (value[key] ?? 3) + 20 }))}
-      onRefresh={() => setRefresh((value) => value + 1)} onMember={onMember} onTeam={setTeamNurse} />
+      onRefresh={() => setRefresh((value) => value + 1)} onMember={onMember} onTeam={setTeamNurse} onEditLeadership={setEditingRole} />
     {teamNurse && directory && <TeamEditor key={teamNurse.user_id} nurse={teamNurse}
       doctors={directory.members.filter((m) => m.role === "doctor" && m.active)} busy={editing}
       onClose={() => { if (!editing) setTeamNurse(null); }}
@@ -86,6 +119,8 @@ export function OrganizationChart({ organizationId, organizationName, demo, sour
           doctorId, revision: teamNurse.team_revision ?? 0 });
         setTeamNurse(null); setRefresh((value) => value + 1);
       }} />}
+    {editingRole && <LeadershipEditor key={editingRole} role={editingRole} entry={titles[editingRole]} busy={editing}
+      onClose={() => { if (!editing) setEditingRole(null); }} onSave={(name) => saveLeadership(editingRole, name)} />}
   </>;
 }
 
@@ -115,11 +150,27 @@ function PersonCard({ member, disabled, currentUserId, onMember, onTeam }: {
   </div>;
 }
 
-export function OrganizationChartView({ organizationName, directory, busy, error, currentUserId, editing, visible, onMore, onRefresh, onMember, onTeam }: {
-  organizationName: string; directory: OrganizationDirectory | null; busy: boolean; error: string;
+/** One CEO/COO/CMO/CTO box. The COO's own branch carries the connector down into the rest of the organisation. */
+function LeadershipCard({ role, entry, disabled, onEdit }: {
+  role: LeadershipRole; entry: LeadershipEntry; disabled: boolean; onEdit: () => void;
+}) {
+  const title = leadershipTitles[role];
+  const vacant = !entry.name;
+  return <button type="button" className={"leadership-card" + (role === "coo" ? " is-coo" : "") + (vacant ? " is-vacant" : "")}
+    disabled={disabled} onClick={onEdit} aria-label={`${title.long}${vacant ? ", vakant" : `: ${entry.name}`}. Redigera.`}>
+    <span className="leadership-abbr">{title.short}</span>
+    <span className="leadership-long">{title.long}</span>
+    <span className="leadership-name">{vacant ? "Vakant" : entry.name}</span>
+    <Pencil size={13} className="leadership-pencil" aria-hidden="true" />
+  </button>;
+}
+
+export function OrganizationChartView({ organizationName, directory, titles, busy, error, currentUserId, editing, visible, onMore, onRefresh, onMember, onTeam, onEditLeadership }: {
+  organizationName: string; directory: OrganizationDirectory | null; titles: Record<LeadershipRole, LeadershipEntry> | null;
+  busy: boolean; error: string;
   currentUserId?: string; editing: boolean; visible: Record<string, number>;
   onMore: (key: string) => void; onRefresh: () => void;
-  onMember: (member: Member) => void; onTeam: (member: Member) => void;
+  onMember: (member: Member) => void; onTeam: (member: Member) => void; onEditLeadership: (role: LeadershipRole) => void;
 }) {
   const members = directory?.members ?? [];
   const { administrators, teams, unassigned } = groupCareTeams(members);
@@ -136,6 +187,12 @@ export function OrganizationChartView({ organizationName, directory, busy, error
     </div></header>
     {error && <div className="team-map-error" role="alert">{error} {directory && "Kartan kan vara inaktuell."}</div>}
     {!directory ? <div className="team-map-loading" role="status"><Users size={28}/><p>{busy ? "Hämtar teamet…" : "Teamet kan inte visas."}</p></div> : <div className="team-map-canvas">
+      {titles && <div className="leadership-tier">
+        <div className="leadership-ceo"><LeadershipCard role="ceo" entry={titles.ceo} disabled={locked} onEdit={() => onEditLeadership("ceo")} /></div>
+        <div className="leadership-row">
+          {(["cmo", "coo", "cto"] as const).map((role) => <LeadershipCard key={role} role={role} entry={titles[role]} disabled={locked} onEdit={() => onEditLeadership(role)} />)}
+        </div>
+      </div>}
       <div className="team-map-root"><Building2 size={23}/><div><h3>{organizationName}</h3><span>{people} {people === 1 ? "person" : "personer"}</span></div></div>
       <div className="team-map-branches">
         <section className="team-map-branch" aria-label="Administration">
@@ -161,6 +218,35 @@ export function OrganizationChartView({ organizationName, directory, busy, error
       </div>
     </div>}
   </section>;
+}
+
+function LeadershipEditor({ role, entry, busy, onClose, onSave }: {
+  role: LeadershipRole; entry: LeadershipEntry; busy: boolean; onClose: () => void; onSave: (name: string) => Promise<void> | void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState(entry.name);
+  const [error, setError] = useState("");
+  const title = leadershipTitles[role];
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const element = dialog.current;
+    element?.showModal();
+    return () => { element?.close(); previous?.focus(); };
+  }, []);
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setError("");
+    try { await onSave(name.trim()); }
+    catch (e) { setError(e instanceof Error ? e.message : "Namnet kunde inte sparas."); }
+  }
+  return <dialog ref={dialog} className="dialog" aria-label={title.long} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
+    <div className="dialog-heading"><h2>{title.short} · {title.long}</h2><button type="button" disabled={busy} aria-label="Stäng" onClick={onClose}><X size={20}/></button></div>
+    <form onSubmit={submit}>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      <label>Namn<input autoFocus maxLength={160} value={name} placeholder="Vakant" disabled={busy} onChange={(e) => setName(e.target.value)} /></label>
+      <p className="muted">En titel ger ingen inloggning eller portalbehörighet — den är bara en etikett här i kartan.</p>
+      <div className="dialog-actions"><button type="button" className="button secondary" disabled={busy} onClick={onClose}>Avbryt</button><button className="button primary" disabled={busy}>Spara</button></div>
+    </form>
+  </dialog>;
 }
 
 function TeamEditor({ nurse, doctors, busy, onClose, onSave }: {

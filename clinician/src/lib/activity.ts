@@ -30,6 +30,7 @@ const labels: Record<string, string> = {
   "administration.patient": "Kopplade patientkonto",
   "administration.assignment": "Ändrade patienttilldelning",
   "administration.careTeam": "Ändrade teamkoppling",
+  "administration.leadership": "Ändrade företagsledningen",
   "administration.staff_linked": "Personal kopplad",
   "administration.bootstrapPrepared": "Kliniken förbereddes",
   "administration.activity_review": "Granskade aktivitetsloggen",
