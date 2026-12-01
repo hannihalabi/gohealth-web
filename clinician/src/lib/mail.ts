@@ -6,7 +6,10 @@ export type MailSettings = { host: string; port: number; user: string; password:
 export function mailSettings(env: Record<string, string | undefined> = process.env): MailSettings | null {
   const host = env.SMTP_HOST, user = env.SMTP_USER, password = env.SMTP_PASSWORD;
   if (!host || !user || !password) return null;
-  return { host, user, password, port: Number(env.SMTP_PORT) || 465, from: env.SMTP_FROM || user };
+  // SMTP_FROM may be a whole sender ("Namn <adress>") or just the display name, which then uses the account's address.
+  const sender = env.SMTP_FROM?.trim();
+  const from = !sender ? user : sender.includes("@") ? sender : `"${sender.replace(/["\\<>\r\n]/g, "")}" <${user}>`;
+  return { host, user, password, from, port: Number(env.SMTP_PORT) || 465 };
 }
 
 export function transportFor(settings: MailSettings) {

@@ -56,6 +56,9 @@ test("mail needs configuration and carries no health data outside the attachment
   assert.equal(mailSettings({}), null);
   const settings = mailSettings({ SMTP_HOST: "smtp.example.invalid", SMTP_USER: "a@example.invalid", SMTP_PASSWORD: "x" })!;
   assert.equal(settings.port, 465);
+  const env = { SMTP_HOST: "smtp.example.invalid", SMTP_USER: "a@example.invalid", SMTP_PASSWORD: "x" };
+  assert.equal(mailSettings({ ...env, SMTP_FROM: "GoHealth Intyg" })!.from, '"GoHealth Intyg" <a@example.invalid>');
+  assert.equal(mailSettings({ ...env, SMTP_FROM: "GoHealth <b@example.invalid>" })!.from, "GoHealth <b@example.invalid>");
   const message = certificateMessage(settings.from, "p@example.invalid", "Testmottagningen", "Dr. Test", "intyg.pdf", new Uint8Array([1, 2]));
   assert.doesNotMatch(message.subject + message.text, /sjuk|diagnos/i);
   const transport = createTransport({ jsonTransport: true });
