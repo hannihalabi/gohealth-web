@@ -1,5 +1,6 @@
 -- Execute inside a transaction and roll back. Synthetic accounts only.
--- Users: 1 assigned doctor, 2 colleague doctor, 3 unassigned nurse, 4 doctor in another clinic, 5 patient, 6 patient without messages.
+-- Users: 1 assigned doctor, 2 colleague doctor (replies once), 3 unassigned nurse, 4 doctor in another clinic,
+-- 5 patient, 6 patient without messages, 7 same-clinic doctor who never touches this conversation.
 create function pg_temp.pm_assert(condition boolean, label text) returns void language plpgsql as $$
 begin if condition is distinct from true then raise exception 'Failed: %', label; end if; end $$;
 create function pg_temp.pm_denied(statement text, state text, label text) returns void language plpgsql as $$
@@ -18,16 +19,17 @@ begin
 end $$;
 update clinical_private.portal_settings set mfa_required = false;
 insert into auth.users(id, email, email_confirmed_at)
-select ('e6000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'messages-' || n || '@example.invalid', now() from generate_series(1, 6) n;
+select ('e6000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'messages-' || n || '@example.invalid', now() from generate_series(1, 7) n;
 insert into auth.sessions(id, user_id)
-select ('e7000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ('e6000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid from generate_series(1, 6) n;
+select ('e7000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ('e6000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid from generate_series(1, 7) n;
 insert into clinical_private.organizations(id, name) values
   ('e8000000-0000-4000-8000-000000000001', 'Message clinic'), ('e8000000-0000-4000-8000-000000000002', 'Other clinic');
 insert into clinical_private.staff(user_id, organization_id, display_name, role) values
   ('e6000000-0000-4000-8000-000000000001', 'e8000000-0000-4000-8000-000000000001', 'Dr. Assigned', 'doctor'),
   ('e6000000-0000-4000-8000-000000000002', 'e8000000-0000-4000-8000-000000000001', 'Dr. Colleague', 'doctor'),
   ('e6000000-0000-4000-8000-000000000003', 'e8000000-0000-4000-8000-000000000001', 'Nurse', 'nurse'),
-  ('e6000000-0000-4000-8000-000000000004', 'e8000000-0000-4000-8000-000000000002', 'Dr. Elsewhere', 'doctor');
+  ('e6000000-0000-4000-8000-000000000004', 'e8000000-0000-4000-8000-000000000002', 'Dr. Elsewhere', 'doctor'),
+  ('e6000000-0000-4000-8000-000000000007', 'e8000000-0000-4000-8000-000000000001', 'Dr. Uninvolved', 'doctor');
 insert into clinical_private.patients(id, account_id, display_name, identity_label, identity_verified) values
   ('e9000000-0000-4000-8000-000000000001', 'e6000000-0000-4000-8000-000000000005', 'Message patient', 'MSG-1', true),
   ('e9000000-0000-4000-8000-000000000002', 'e6000000-0000-4000-8000-000000000006', 'Quiet patient', 'MSG-2', true);
@@ -106,6 +108,19 @@ select pg_temp.pm_claims(4);
 select pg_temp.pm_assert(public.clinician_message_inbox('list')->'conversations' = '[]'::jsonb, 'another clinic sees no conversations');
 select pg_temp.pm_denied($q$select public.clinician_message_inbox('delete')$q$, '22023', 'unknown inbox action');
 
+-- Archiving still lets the assigned doctor see the closed conversation, but hides it from an uninvolved colleague:
+-- a closed thread is a historical record, not something every doctor in the clinic needs for coverage.
+select pg_temp.pm_claims(7);
+select pg_temp.pm_assert((select jsonb_array_length(r->'conversations') = 1 and not (r->'conversations'->0->>'mine')::boolean
+  from (select public.clinician_message_inbox('list') as r) x), 'while open, an uninvolved same-clinic doctor still sees it, just not as theirs');
+select pg_temp.pm_claims(1);
+select public.clinician_patient_messages('archive', '{"patient":"e9000000-0000-4000-8000-000000000001"}');
+select pg_temp.pm_assert((select jsonb_array_length(r->'conversations') = 1 and (r->'conversations'->0->>'archived')::boolean
+  from (select public.clinician_message_inbox('list') as r) x), 'the assigned doctor still sees the archived conversation');
+select pg_temp.pm_claims(7);
+select pg_temp.pm_assert(public.clinician_message_inbox('list')->'conversations' = '[]'::jsonb,
+  'once archived, the same uninvolved doctor no longer sees it');
+
 -- Access.
 select pg_temp.pm_claims(3);
 select pg_temp.pm_denied($q$select public.clinician_patient_messages('thread', '{"patient":"e9000000-0000-4000-8000-000000000001"}')$q$, '42501', 'unassigned nurse is denied');
@@ -117,7 +132,7 @@ set local role anon;
 select pg_temp.pm_denied($q$select public.gohealth_messages()$q$, '42501', 'anonymous callers are denied');
 select pg_temp.pm_denied($q$select public.clinician_patient_messages('thread', '{"patient":"e9000000-0000-4000-8000-000000000001"}')$q$, '42501', 'anonymous callers cannot read');
 reset role;
-select pg_temp.pm_assert((select count(*) = 10 from clinical_private.audit where patient_id = 'e9000000-0000-4000-8000-000000000001' and action like 'messages.%'),
-  'sends, replies, reads and resolutions are audited; polls are not');
-select pg_temp.pm_assert((select count(*) = 3 from clinical_private.audit where action = 'messages.inbox'), 'inbox lists are audited, polls are not');
+select pg_temp.pm_assert((select count(*) = 11 from clinical_private.audit where patient_id = 'e9000000-0000-4000-8000-000000000001' and action like 'messages.%'),
+  'sends, replies, reads, resolutions and the archive are audited; polls are not');
+select pg_temp.pm_assert((select count(*) = 6 from clinical_private.audit where action = 'messages.inbox'), 'inbox lists are audited, polls are not');
 select 'Patient message tests passed: clinician-started conversations, patient replies, read state, waiting inbox, handling, clinic access, audit.' as result;
