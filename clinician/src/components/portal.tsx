@@ -40,10 +40,13 @@ import {
   Lock,
   LockKeyhole,
   LogOut,
+  Mail,
   Menu,
   MessageSquareText,
   Newspaper,
   MessagesSquare,
+  Pencil,
+  Phone,
   Plus,
   Search,
   ShieldCheck,
@@ -60,6 +63,8 @@ import {
   normalizeSearch,
   parseLocalDateTime,
   validatePayload,
+  validEmail,
+  validPhone,
   type ClinicalRecord,
   type Kind,
   type Observation,
@@ -642,6 +647,20 @@ export function Portal({
       : api("clinical", { action: "vitals_trend", patientId: summaryPatientId, days }, signal);
   }, [demo, demoSummaryVitals, summaryPatientId]);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
+  async function saveContact(phone: string, email: string) {
+    if (!detail) return;
+    const id = detail.patient.id;
+    const contact: Pick<Patient, "phone" | "email"> = demo
+      ? { phone: phone.trim() || null, email: email.trim().toLowerCase() || null }
+      : await api("clinical", { action: "set_contact", patientId: id, phone, email });
+    const patch = (p: Patient) => (p.id === id ? { ...p, ...contact } : p);
+    if (demo) storeDemo({ ...detail, patient: patch(detail.patient) });
+    else setDetail((d) => (d && d.patient.id === id ? { ...d, patient: patch(d.patient) } : d));
+    setPatients((list) => list.map(patch));
+    setAllPatients((list) => list && list.map(patch));
+    setEditingContact(false);
+  }
   const accountMenu = useRef<HTMLDetailsElement>(null);
   function storeDemo(data: PatientDetail) {
     demoCache.current.set(data.patient.id, data);
@@ -1156,6 +1175,8 @@ export function Portal({
                     <tr>
                       <th>Patient <i>text</i></th>
                       <th>Personnummer <i>text</i></th>
+                      <th>Telefon <i>text</i></th>
+                      <th>E-post <i>text</i></th>
                       <th>Identitet <i>status</i></th>
                       <th>Tilldelad läkare <i>text</i></th>
                       <th>Senaste datasynk <i>tid</i></th>
@@ -1172,6 +1193,8 @@ export function Portal({
                           </button>
                         </td>
                         <td>{p.identity_label}</td>
+                        <td className="grid-contact">{p.phone || <span className="muted">–</span>}</td>
+                        <td className="grid-contact">{p.email || <span className="muted">–</span>}</td>
                         <td>
                           <span className={"grid-chip " + (p.identity_verified ? "ok" : "warn")}>
                             {p.identity_verified ? "Verifierad" : "Kontroll återstår"}
@@ -1230,6 +1253,19 @@ export function Portal({
                         ? "Verifierad kontokoppling"
                         : "Ej verifierad"}
                     </span>
+                  </div>
+                  <div className="patient-contact">
+                    <span className={detail.patient.phone ? "" : "is-missing"}>
+                      <Phone size={14} aria-hidden="true" />
+                      {detail.patient.phone ? <a href={`tel:${detail.patient.phone.replace(/[^+0-9]/g, "")}`}>{detail.patient.phone}</a> : "Telefon saknas"}
+                    </span>
+                    <span className={detail.patient.email ? "" : "is-missing"}>
+                      <Mail size={14} aria-hidden="true" />
+                      {detail.patient.email ? <a href={`mailto:${detail.patient.email}`}>{detail.patient.email}</a> : "E-post saknas"}
+                    </span>
+                    <button type="button" className="patient-contact-edit" onClick={() => setEditingContact(true)}>
+                      <Pencil size={13} /> Ändra
+                    </button>
                   </div>
                 </div>
                 <div className="patient-heading-meta">
@@ -1497,6 +1533,9 @@ export function Portal({
             </button>
           </div>
         </Dialog>
+      )}
+      {editingContact && detail && (
+        <ContactDialog patient={detail.patient} onClose={() => setEditingContact(false)} onSave={saveContact} />
       )}
       {changingPassword && (
         <ChangePasswordDialog
@@ -1974,6 +2013,50 @@ function Dialog({
       </div>
       {children}
     </dialog>
+  );
+}
+
+function ContactDialog({ patient, onClose, onSave }: {
+  patient: Patient;
+  onClose: () => void;
+  onSave: (phone: string, email: string) => Promise<void>;
+}) {
+  const [phone, setPhone] = useState(patient.phone ?? ""), [email, setEmail] = useState(patient.email ?? "");
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (phone.trim() && !validPhone(phone)) return setError("Ange telefonnumret med siffror, t.ex. 070-123 45 67.");
+    if (email.trim() && !validEmail(email)) return setError("Ange en giltig e-postadress.");
+    setBusy(true);
+    try {
+      await onSave(phone.trim(), email.trim());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog title="Kontaktuppgifter" onClose={() => { if (!busy) onClose(); }}>
+      <form onSubmit={submit}>
+        <p className="dialog-patient">{patient.display_name} · {patient.identity_label}</p>
+        {error && <div className="alert error" role="alert">{error}</div>}
+        <label>Telefon
+          <input type="tel" autoComplete="off" autoFocus maxLength={24} value={phone} disabled={busy}
+            placeholder="070-123 45 67" onChange={(e) => setPhone(e.target.value)} />
+        </label>
+        <label>E-post
+          <input type="email" autoComplete="off" maxLength={254} value={email} disabled={busy}
+            placeholder="namn@exempel.se" onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <p className="muted">Tomt fält tar bort uppgiften. Utan egen e-post används adressen patienten loggar in i appen med.</p>
+        <div className="dialog-actions">
+          <button type="button" className="button secondary" disabled={busy} onClick={onClose}>Avbryt</button>
+          <button className="button primary" disabled={busy}>Spara</button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

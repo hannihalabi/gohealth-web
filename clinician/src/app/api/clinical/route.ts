@@ -18,6 +18,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("overview") }).strict(),
   z.object({ action: z.literal("colleagues") }).strict(),
   z.object({ action: z.literal("set_phone"), phone: z.string().trim().max(30) }).strict(),
+  z.object({ action: z.literal("set_contact"), patientId: z.uuid(), phone: z.string().trim().max(24), email: z.string().trim().max(254) }).strict(),
   z.object({ action: z.literal("inbox"), op: z.enum(["list", "poll"]) }).strict(),
   z.object({
     action: z.literal("messages"),
@@ -162,9 +163,19 @@ export async function POST(request: Request) {
           p_args: { patient: body.patientId, to: body.to, record: body.recordId ?? null, message: body.message, id: body.id, reply: body.reply },
         });
         break;
-      case "patient":
-        result = await db.rpc("clinician_patient", {
-          p_patient: body.patientId,
+      case "patient": {
+        const [detail, contact] = await Promise.all([
+          db.rpc("clinician_patient", { p_patient: body.patientId }),
+          db.rpc("clinician_patient_contact", { p_patient: body.patientId }),
+        ]);
+        // Contact details are secondary: the journal still opens if they cannot be read.
+        result = detail.error || contact.error ? detail
+          : { ...detail, data: { ...detail.data, patient: { ...detail.data.patient, ...contact.data } } };
+        break;
+      }
+      case "set_contact":
+        result = await db.rpc("clinician_set_patient_contact", {
+          p_patient: body.patientId, p_phone: body.phone, p_email: body.email,
         });
         break;
       case "vital_history":

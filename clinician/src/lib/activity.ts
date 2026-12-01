@@ -2,6 +2,7 @@
 const labels: Record<string, string> = {
   // Journal
   "patient.open": "Öppnade journalen",
+  "patient.contact": "Ändrade patientens kontaktuppgifter",
   "patient.search": "Sökte patient",
   "patient.read_health_trend": "Läste trender",
   "patient.all_app_values_overview": "Öppnade vitalparametrar",

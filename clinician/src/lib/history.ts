@@ -42,6 +42,7 @@ const access: Record<string, string> = {
   "patient.read_health_history": "läste hälsohistorik",
   "patient.open_vital_history": "läste vitalhistorik",
   "patient.read_history": "läste historiken",
+  "patient.contact": "ändrade kontaktuppgifterna",
   "messages.read": "läste meddelanden",
   "certificate.list": "öppnade intygen",
   "certificate.read": "öppnade ett intyg",

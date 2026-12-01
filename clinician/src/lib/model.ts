@@ -125,7 +125,20 @@ export type Patient = {
   assigned_to_me?: boolean;
   /** False when the signed-in clinician may not open the journal (nurses without assignment). Doctors open every patient in the clinic. */
   can_open?: boolean;
+  /** Contact details, only for patients the signed-in clinician may open. */
+  phone?: string | null;
+  email?: string | null;
 };
+/** Swedish-style phone number: digits, spaces, +, - and parentheses, 6–15 digits. Same rule as the database. */
+export function validPhone(value: string) {
+  const v = value.trim();
+  const digits = v.replace(/\D/g, "").length;
+  return v.length >= 6 && v.length <= 24 && /^[+0-9 ()-]+$/.test(v) && digits >= 6 && digits <= 15;
+}
+export function validEmail(value: string) {
+  const v = value.trim();
+  return v.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+}
 export type Vital = {
   id: string;
   kind: string;

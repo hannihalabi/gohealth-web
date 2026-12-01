@@ -126,3 +126,10 @@ test("a correction supersedes only the intended published original", () => {
     demoPublish(result, correction.id, "2026-11-17T10:00:00Z"),
   );
 });
+import { validEmail, validPhone } from "../src/lib/model";
+test("phone numbers and e-mail addresses follow the same rules as the database", () => {
+  for (const ok of ["070-123 45 67", "+46 70 123 45 67", "08-123456", "(08) 123 45 67"]) assert.ok(validPhone(ok), ok);
+  for (const bad of ["123", "ring mig", "070-123 45 67 ankn 12", "1".repeat(16)]) assert.equal(validPhone(bad), false, bad);
+  assert.ok(validEmail("namn@exempel.se"));
+  for (const bad of ["inte-en-adress", "namn@exempel", "två ord@exempel.se"]) assert.equal(validEmail(bad), false, bad);
+});

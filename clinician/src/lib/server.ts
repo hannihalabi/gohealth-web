@@ -108,6 +108,8 @@ const knownMessages: Record<string, string> = {
   "Booking unavailable": "Bokningen finns inte längre.",
   "Invalid time block": "Kontrollera tiderna. Blocket ska ligga framåt i tiden och ge högst 96 tider.",
   "Nothing to archive": "Chatten är redan stängd.",
+  "Invalid phone": "Ange telefonnumret med siffror, t.ex. 070-123 45 67.",
+  "Invalid email": "Ange en giltig e-postadress.",
   "Too many quick replies": "Du kan spara högst 50 egna snabbsvar.",
   "Patient app account required": "Patienten har inget verifierat appkonto.",
   "Invalid phone number": "Ange numret med siffror, till exempel 070-123 45 67.",

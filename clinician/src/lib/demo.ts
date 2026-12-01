@@ -18,6 +18,8 @@ export const demoPatients: Patient[] = [
     doctors: ["Amir · testläkare"],
     assigned_to_me: true,
     can_open: true,
+    phone: "070-123 45 67",
+    email: "alex.lind@example.invalid",
   },
   {
     id: "00000000-0000-4000-8000-000000000002",
@@ -28,6 +30,8 @@ export const demoPatients: Patient[] = [
     doctors: ["Amir · testläkare"],
     assigned_to_me: true,
     can_open: true,
+    phone: null,
+    email: "kim.berg@example.invalid",
   },
   {
     id: "00000000-0000-4000-8000-000000000003",

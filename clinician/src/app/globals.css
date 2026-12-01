@@ -733,6 +733,38 @@ tbody tr:last-child td {
   align-items: center;
   gap: 12px;
 }
+.patient-contact {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.patient-contact > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.patient-contact > span svg { color: var(--muted); flex-shrink: 0; }
+.patient-contact a { color: inherit; text-decoration: none; }
+.patient-contact a:hover { color: var(--plum); text-decoration: underline; }
+.patient-contact .is-missing { color: var(--muted); font-style: italic; }
+.patient-contact-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  color: var(--plum);
+  font-size: 12px;
+  font-weight: 600;
+}
+.patient-contact-edit:hover { background: #f6eef4; }
+.grid-contact { white-space: nowrap; }
 .patient-heading-meta {
   margin-left: auto;
   text-align: right;
