@@ -1,13 +1,15 @@
 import { z } from "zod";
 
-export const leadershipRoles = ["ceo", "coo", "cmo", "cto"] as const;
+export const leadershipRoles = ["investor", "ceo", "coo", "cmo", "cfo", "cto"] as const;
 export type LeadershipRole = (typeof leadershipRoles)[number];
 
 /** Short abbreviation and the Swedish title shown under it. */
 export const leadershipTitles: Record<LeadershipRole, { short: string; long: string }> = {
+  investor: { short: "VC", long: "Riskkapitalinvesterare" },
   ceo: { short: "CEO", long: "Verkställande direktör" },
   coo: { short: "COO", long: "Driftschef" },
   cmo: { short: "CMO", long: "Marknadschef" },
+  cfo: { short: "CFO", long: "Finanschef" },
   cto: { short: "CTO", long: "Teknikchef" },
 };
 

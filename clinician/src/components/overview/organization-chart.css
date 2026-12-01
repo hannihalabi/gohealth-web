@@ -5,16 +5,24 @@
 .team-refresh { display:grid; place-items:center; width:34px; height:34px; border:1px solid var(--line); border-radius:9px; color:var(--plum); }
 .team-pending { color:var(--plum); background:#f6edf3; padding:5px 10px; border-radius:7px; font-size:13px; }
 .team-map-canvas { padding:26px 28px 32px; background:radial-gradient(ellipse at 50% 0%,#f1e6f280,transparent 65%),linear-gradient(#fcfafd,#fff); }
-.leadership-tier { position:relative; margin:0 auto; max-width:620px; }
+.leadership-tier { position:relative; margin:0 auto; max-width:660px; }
+.leadership-group { position:relative; border:1px dashed #d9c3d6; border-radius:16px; padding:32px 20px 0; }
+.leadership-group-label { position:absolute; top:-11px; left:22px; padding:2px 10px; background:#fcfafd; border:1px solid #e5dce8; border-radius:7px; font-size:11px; font-weight:800; letter-spacing:.3px; text-transform:uppercase; color:var(--plum); }
+.leadership-investor { position:relative; width:fit-content; margin:0 auto 24px; }
+.leadership-investor::after { position:absolute; content:""; width:1px; height:24px; background:var(--team-line); left:50%; bottom:-24px; }
 .leadership-ceo { position:relative; width:fit-content; margin:0 auto; }
 .leadership-ceo::after { position:absolute; content:""; width:1px; height:24px; background:var(--team-line); left:50%; bottom:-24px; }
-.leadership-row { position:relative; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:24px 0 44px; }
-.leadership-row::before { position:absolute; content:""; height:1px; background:var(--team-line); top:-24px; left:calc(100%/6); right:calc(100%/6); }
+.leadership-row { position:relative; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin:24px 0 44px; }
+.leadership-row::before { position:absolute; content:""; height:1px; background:var(--team-line); top:-24px; left:calc(100%/8); right:calc(100%/8); }
+/* COO is column 2 of 4: this elbow bends from its center over to the row's true center (the fraction is solved algebraically from the 4-column grid math), so the line lands under the root without any JS positioning. */
+.leadership-row::after { position:absolute; content:""; top:calc(100% + 14px); height:30px; left:calc(37.5% - 1.75px); width:calc(12.5% + 1.75px); border-top:1px solid var(--team-line); border-right:1px solid var(--team-line); }
 .leadership-card { position:relative; display:flex; flex-direction:column; align-items:center; gap:2px; min-width:0; padding:14px 10px 16px; text-align:center; background:#fff; border:1px solid #e5dce8; border-radius:14px; box-shadow:0 3px 8px #3e1f3904; font:inherit; cursor:pointer; }
 .leadership-card:hover:not(:disabled) { border-color:#d9c3d6; background:#fdfafd; }
 .leadership-card:disabled { cursor:default; }
 .leadership-card::before { position:absolute; content:""; width:1px; height:24px; background:var(--team-line); top:-24px; left:50%; }
-.leadership-card.is-coo::after { position:absolute; content:""; width:1px; height:44px; background:var(--team-line); left:50%; bottom:-44px; }
+.leadership-card.is-coo::after { position:absolute; content:""; width:1px; height:14px; background:var(--team-line); left:50%; bottom:-14px; }
+.leadership-card.is-investor { border-style:dashed; border-color:#c9b3c6; background:#fdfbfe; }
+.leadership-investor .leadership-card { min-width:190px; padding:16px 22px 18px; }
 .leadership-abbr { font-size:17px; font-weight:800; letter-spacing:.2px; color:var(--plum); }
 .leadership-long { font-size:11.5px; color:var(--muted); }
 .leadership-name { margin-top:6px; font-size:13.5px; font-weight:650; overflow-wrap:anywhere; }
@@ -26,7 +34,7 @@
 .leadership-ceo .leadership-long { color:#ecdeed; }
 .leadership-ceo .leadership-pencil { color:#ecdeed; }
 .leadership-ceo .leadership-card.is-vacant .leadership-name { color:#ecdeed; }
-@media(max-width:760px) { .leadership-row { grid-template-columns:1fr; gap:10px; margin-bottom:26px; } .leadership-row::before { display:none; } .leadership-card::before { display:none; } .leadership-card.is-coo::after { height:26px; bottom:-26px; } }
+@media(max-width:760px) { .leadership-group { padding:26px 14px 0; } .leadership-group-label { left:14px; } .leadership-row { grid-template-columns:1fr; gap:10px; margin-bottom:26px; } .leadership-row::before, .leadership-row::after { display:none; } .leadership-card::before { display:none; } .leadership-card.is-coo::after { height:26px; bottom:-26px; } }
 .team-map-root { position:relative; display:flex; align-items:center; justify-content:center; gap:14px; width:fit-content; min-width:210px; max-width:100%; padding:18px 28px; margin:0 auto 44px; color:#fff; background:linear-gradient(135deg,#835477,#5e3458); border:1px solid #865b7e; border-radius:16px; box-shadow:0 5px 0 #43213c12,0 12px 22px #71375714,inset 0 1px 0 #ffffff30; }
 .team-map-root::after { position:absolute; content:""; width:1px; height:23px; background:var(--team-line); left:50%; bottom:-24px; }
 .team-map-root h3 { font-size:21px; letter-spacing:-.4px; overflow-wrap:anywhere; }

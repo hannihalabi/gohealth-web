@@ -150,13 +150,13 @@ function PersonCard({ member, disabled, currentUserId, onMember, onTeam }: {
   </div>;
 }
 
-/** One CEO/COO/CMO/CTO box. The COO's own branch carries the connector down into the rest of the organisation. */
+/** One leadership box (investor, CEO, or a CMO/COO/CFO/CTO row card). The COO's own branch carries the connector down into the rest of the organisation. */
 function LeadershipCard({ role, entry, disabled, onEdit }: {
   role: LeadershipRole; entry: LeadershipEntry; disabled: boolean; onEdit: () => void;
 }) {
   const title = leadershipTitles[role];
   const vacant = !entry.name;
-  return <button type="button" className={"leadership-card" + (role === "coo" ? " is-coo" : "") + (vacant ? " is-vacant" : "")}
+  return <button type="button" className={"leadership-card" + (role === "coo" ? " is-coo" : "") + (role === "investor" ? " is-investor" : "") + (vacant ? " is-vacant" : "")}
     disabled={disabled} onClick={onEdit} aria-label={`${title.long}${vacant ? ", vakant" : `: ${entry.name}`}. Redigera.`}>
     <span className="leadership-abbr">{title.short}</span>
     <span className="leadership-long">{title.long}</span>
@@ -188,9 +188,13 @@ export function OrganizationChartView({ organizationName, directory, titles, bus
     {error && <div className="team-map-error" role="alert">{error} {directory && "Kartan kan vara inaktuell."}</div>}
     {!directory ? <div className="team-map-loading" role="status"><Users size={28}/><p>{busy ? "Hämtar teamet…" : "Teamet kan inte visas."}</p></div> : <div className="team-map-canvas">
       {titles && <div className="leadership-tier">
-        <div className="leadership-ceo"><LeadershipCard role="ceo" entry={titles.ceo} disabled={locked} onEdit={() => onEditLeadership("ceo")} /></div>
-        <div className="leadership-row">
-          {(["cmo", "coo", "cto"] as const).map((role) => <LeadershipCard key={role} role={role} entry={titles[role]} disabled={locked} onEdit={() => onEditLeadership(role)} />)}
+        <div className="leadership-group">
+          <span className="leadership-group-label">Ledningsgrupp</span>
+          <div className="leadership-investor"><LeadershipCard role="investor" entry={titles.investor} disabled={locked} onEdit={() => onEditLeadership("investor")} /></div>
+          <div className="leadership-ceo"><LeadershipCard role="ceo" entry={titles.ceo} disabled={locked} onEdit={() => onEditLeadership("ceo")} /></div>
+          <div className="leadership-row">
+            {(["cmo", "coo", "cfo", "cto"] as const).map((role) => <LeadershipCard key={role} role={role} entry={titles[role]} disabled={locked} onEdit={() => onEditLeadership(role)} />)}
+          </div>
         </div>
       </div>}
       <div className="team-map-root"><Building2 size={23}/><div><h3>{organizationName}</h3><span>{people} {people === 1 ? "person" : "personer"}</span></div></div>

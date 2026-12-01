@@ -42,7 +42,9 @@ select pg_temp.ld_assert(pg_temp.ld_role('ceo')->>'name' = 'Hanni Halabi' and (p
 select pg_temp.ld_denied($$select public.clinician_set_leadership('c8000000-0000-4000-8000-000000000001','ceo','Someone Else',0)$$, '40001', 'stale revision rejected');
 select pg_temp.ld_assert(public.clinician_set_leadership('c8000000-0000-4000-8000-000000000001','ceo','  ',1)->>'name' = '', 'blank name clears the title');
 select pg_temp.ld_assert((pg_temp.ld_role('ceo')->>'revision')::int = 2, 'revision advances on the second save');
-select pg_temp.ld_assert(jsonb_array_length(pg_temp.ld_list()) = 1, 'coo/cmo/cto stay unset until written');
+select pg_temp.ld_assert(public.clinician_set_leadership('c8000000-0000-4000-8000-000000000001','cfo','Anna Dahl',0)->>'ok' = 'true', 'cfo can be set');
+select pg_temp.ld_assert(public.clinician_set_leadership('c8000000-0000-4000-8000-000000000001','investor','Nordic Ventures',0)->>'ok' = 'true', 'the venture-capital investor can be set');
+select pg_temp.ld_assert(jsonb_array_length(pg_temp.ld_list()) = 3, 'coo/cmo/cto stay unset while ceo/cfo/investor are written');
 
 select pg_temp.ld_claims(2);
 select pg_temp.ld_denied($$select public.clinician_leadership('c8000000-0000-4000-8000-000000000001')$$, '42501', 'a doctor cannot read the leadership list');
@@ -51,6 +53,6 @@ select pg_temp.ld_denied($$select public.clinician_set_leadership('c8000000-0000
 select pg_temp.ld_claims(3);
 select pg_temp.ld_denied($$select public.clinician_set_leadership('c8000000-0000-4000-8000-000000000001','coo','Cross clinic',0)$$, '42501', 'an administrator of another clinic cannot set it');
 reset role;
-select pg_temp.ld_assert((select count(*) = 2 from clinical_private.administration_audit
+select pg_temp.ld_assert((select count(*) = 4 from clinical_private.administration_audit
   where action = 'administration.leadership' and organization_id = 'c8000000-0000-4000-8000-000000000001'), 'every successful change to this clinic is audited');
 select 'Leadership tests passed: admin-only read and write, per-clinic isolation, optimistic concurrency, blank clears.' as result;
