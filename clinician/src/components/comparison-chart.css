@@ -1,0 +1,24 @@
+.cc { position: relative; margin-top: 14px; outline: none; border-radius: 10px; }
+.cc:focus-visible { outline: 2px solid var(--plum); outline-offset: 4px; }
+.cc svg { display: block; overflow: visible; }
+.cc text { font-size: 11px; fill: #8b8494; font-variant-numeric: tabular-nums; }
+.cc-grid line { stroke: #f0ecf2; stroke-width: 1; }
+.cc-base line { stroke: #ddd7e2; stroke-width: 1; }
+.cc-x.is-active { fill: var(--ink); font-weight: 700; }
+.cc-band { fill: #0ca30c; opacity: .08; }
+.cc-prev { fill: #d7d2dd; }
+.cc-cur { stroke: #fff; stroke-width: 4; paint-order: stroke; }
+.cc-trend line { stroke: #2d2436; stroke-width: 2; stroke-linecap: round; opacity: .8; }
+.cc-trend circle { fill: #2d2436; stroke: #fff; stroke-width: 2; }
+.cc-hover { fill: #2d2436; opacity: .045; }
+.cc-hit { fill: transparent; cursor: crosshair; }
+.cc-tip { position: absolute; top: 2px; z-index: 5; transform: translate(-50%, -100%); display: grid; gap: 4px; min-width: 168px;
+  padding: 9px 11px; color: #fff; background: #2a2233; border-radius: 10px; box-shadow: 0 10px 24px #1d142833;
+  font-size: 12px; line-height: 1.3; white-space: nowrap; pointer-events: none; }
+.cc-tip strong { font-size: 11.5px; font-weight: 600; color: #e6dfea; }
+.cc-tip strong::first-letter { text-transform: uppercase; }
+.cc-tip span { display: flex; align-items: center; gap: 7px; color: #c9c1cf; }
+.cc-tip i { width: 12px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+.cc-tip i.is-prev { background: #d7d2dd; }
+.cc-tip b { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cc .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

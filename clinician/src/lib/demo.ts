@@ -140,8 +140,8 @@ export function demoDetail(patient: Patient): PatientDetail {
     patient,
     records: active ? [record, followUp, mr, draft] : [],
     vitals: active
-      ? // Resting heart rate, steps and sleep span 60 days so the patient assistant's two 30-day windows are
-        // both comparable: each trends toward the matching deviation already shown on the start page.
+      ? // 60 days so both overview periods (7 and 30 days) have a full period before them to compare with. The last week
+        // dips in steps and sleep while training picks up, so every kind of change shows up in the demo.
         Array.from({ length: 60 }, (_, idx) => {
           const n = 60 - idx;
           const at = demoDay(n);
@@ -162,7 +162,7 @@ export function demoDetail(patient: Patient): PatientDetail {
           return {
             id: `demo-steps-${n}`,
             kind: "steps",
-            value: Math.max(0, (n > 30 ? 6500 : 8200) + [1263, 630, -1490, 320, 903, -550, 1400][idx % 7]),
+            value: Math.max(0, (n > 30 ? 6500 : n > 7 ? 8200 : 6900) + [1263, 630, -1490, 320, 903, -550, 1400][idx % 7]),
             unit: "count",
             start_at: start.toISOString(),
             end_at: demoDay(n - 1, 0).toISOString(),
@@ -173,7 +173,7 @@ export function demoDetail(patient: Patient): PatientDetail {
           };
         })).concat(Array.from({ length: 60 }, (_, idx) => {
           const n = 60 - idx;
-          const minutes = (n > 30 ? 440 : 410) + [-14, 8, -6, 12, -9, 5, -3][idx % 7];
+          const minutes = (n > 30 ? 440 : n > 7 ? 425 : 392) + [-14, 8, -6, 12, -9, 5, -3][idx % 7];
           const start = demoDay(n, 23);
           return {
             id: `demo-sleep-${n}`,
@@ -182,12 +182,29 @@ export function demoDetail(patient: Patient): PatientDetail {
             unit: "s",
             start_at: start.toISOString(),
             end_at: new Date(start.getTime() + minutes * 60000).toISOString(),
-            calendar_day: demoDay(n).toISOString().slice(0, 10),
+            // A night belongs to the day the patient wakes up, as in the hosted daily rollup.
+            calendar_day: demoDay(n - 1).toISOString().slice(0, 10),
             source: "Syntetisk klocka",
             definition: "sleep",
             deleted_at: null,
           };
         })).concat(Array.from({ length: 60 }, (_, idx) => {
+          const n = 60 - idx;
+          const minutes = (n > 30 ? [30, 0, 20, 0, 40, 0, 0] : n > 7 ? [40, 0, 30, 0, 45, 25, 0] : [45, 20, 35, 0, 60, 30, 0])[n % 7];
+          const at = demoDay(n, 16);
+          return {
+            id: `demo-workout-${n}`,
+            kind: "workout",
+            value: minutes,
+            unit: "min",
+            start_at: at.toISOString(),
+            end_at: new Date(at.getTime() + minutes * 60000).toISOString(),
+            calendar_day: at.toISOString().slice(0, 10),
+            source: "Syntetisk klocka",
+            definition: "workout",
+            deleted_at: null,
+          };
+        }).filter((workout) => workout.value > 0)).concat(Array.from({ length: 60 }, (_, idx) => {
           const n = 60 - idx;
           const at = demoDay(n, 7);
           return {

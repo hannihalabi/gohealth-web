@@ -1,7 +1,7 @@
 "use client";
 import { VitalsWorkspace, type VitalRange } from "@/components/vitals-workspace";
-import { PatientSummary } from "@/components/patient-summary";
-import { comparisonDays } from "@/lib/patient-summary";
+import { PatientOverview } from "@/components/patient-overview";
+import { overviewTrendDays } from "@/lib/patient-overview";
 import { rowsFromVitals } from "@/lib/vitals-trend";
 import { ClinicianHome } from "@/components/clinician-home";
 import { ClinicianNews } from "@/components/clinician-news";
@@ -636,18 +636,11 @@ export function Portal({
   const summaryPatientId = detail?.patient.id;
   const demoSummaryVitals = demo ? detail?.vitals : undefined;
   const loadSummaryTrend = useCallback((signal: AbortSignal) => {
-    const days = comparisonDays * 2 + 1;
+    const days = overviewTrendDays;
     return demo
       ? Promise.resolve({ days, series: rowsFromVitals(demoSummaryVitals ?? []) })
       : api("clinical", { action: "vitals_trend", patientId: summaryPatientId, days }, signal);
   }, [demo, demoSummaryVitals, summaryPatientId]);
-  const refreshSummary = useCallback(async () => {
-    if (summaryPatientId) await reload(summaryPatientId, requestId.current);
-  }, [reload, summaryPatientId]);
-  // The assistant actually checks every synced kind; once it has, the stat tile below shows that real count
-  // instead of the older four-kind snapshot, so the two numbers never disagree.
-  const [sharedMetricCount, setSharedMetricCount] = useState<number | null>(null);
-  useEffect(() => setSharedMetricCount(null), [summaryPatientId]);
   const [changingPassword, setChangingPassword] = useState(false);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   function storeDemo(data: PatientDetail) {
@@ -855,7 +848,6 @@ export function Portal({
       vitals: new Set(detail?.vitals.map((v) => v.kind) ?? []).size,
       messages: messageCount,
     },
-    published = records.filter((x) => x.status === "published"),
     drafts = records.filter((x) => x.status === "draft");
   return (
     <div className={"workspace clinical-workspace" + rail.className} style={rail.style}>
@@ -1277,8 +1269,16 @@ export function Portal({
                 ))}
               </div>
               {tab === "overview" ? (
-                <>
-                  <div className="overview-actions">
+                <PatientOverview key={detail.patient.id} records={detail.records} load={loadSummaryTrend}
+                  onLabs={() => setTab("lab")}
+                  onMetric={(metric) => navigate({ tab: "vitals", metric, range: 90 })}
+                  toolbar={<>
+                    {!!drafts.length && (
+                      <button className="po-attention" onClick={() => setTab(drafts[0].kind)}>
+                        <ClipboardList size={15} />
+                        {drafts.length} utkast att granska
+                      </button>
+                    )}
                     <button className="button secondary" onClick={() => setTab("messages")}>
                       <MessageSquareText size={16} />
                       Skicka meddelande
@@ -1287,112 +1287,7 @@ export function Portal({
                       <MessagesSquare size={16} />
                       Konsultera med en kollega
                     </button>
-                  </div>
-                  <PatientSummary key={detail.patient.id} records={detail.records} load={loadSummaryTrend}
-                    onRefresh={refreshSummary} onLabs={() => setTab("lab")}
-                    onMetric={(metric) => navigate({ tab: "vitals", metric, range: 90 })}
-                    onSharedCount={setSharedMetricCount} />
-                  <div className="stats">
-                    <Stat
-                      label="Publicerade svar"
-                      value={String(published.length)}
-                      icon={<FileCheck2 />}
-                    />
-                    <Stat
-                      label="Utkast att granska"
-                      value={String(drafts.length)}
-                      icon={<ClipboardList />}
-                    />
-                    <Stat
-                      label="Delade mätkategorier"
-                      value={String(sharedMetricCount ?? new Set(detail.vitals.map((vital) => vital.kind)).size)}
-                      icon={<Activity />}
-                    />
-                  </div>
-                  <div className="overview-grid">
-                    <section className="panel">
-                      <div className="panel-heading">
-                        <div>
-                          <h2>Senaste provsvaren</h2>
-                          <p>Publicerade uppgifter för patienten.</p>
-                        </div>
-                        <FlaskConical size={20} />
-                      </div>
-                      {published.filter((x) => x.kind === "lab").length ? (
-                        published
-                          .filter((x) => x.kind === "lab")
-                          .slice(0, 3)
-                          .map((r) => (
-                            <RecordCard
-                              key={r.id}
-                              record={r}
-                              onEdit={() =>
-                                setEditor({
-                                  kind: r.kind,
-                                  record: r,
-                                  correction: true,
-                                })
-                              }
-                            />
-                          ))
-                      ) : (
-                        <Empty
-                          title="Inga publicerade blodprover"
-                          description="Registrera det första provtagningstillfället för att bygga patientens historik."
-                        />
-                      )}
-                      <button
-                        className="text-button"
-                        onClick={() => setTab("lab")}
-                      >
-                        Visa blodprover <ArrowRight size={15} />
-                      </button>
-                    </section>
-                    <section className="panel tinted">
-                      <div className="panel-heading">
-                        <div>
-                          <h2>Nästa arbetssteg</h2>
-                          <p>Registrera nya uppgifter i patientens profil.</p>
-                        </div>
-                      </div>
-                      {(["lab", "vaccination", "imaging"] as Kind[]).map(
-                        (kind, i) => (
-                          <button
-                            key={kind}
-                            className="action-row"
-                            onClick={() => setEditor({ kind })}
-                          >
-                            <span className="step-number">0{i + 1}</span>
-                            <span>
-                              <strong>
-                                {kind === "lab"
-                                  ? "Registrera blodprover"
-                                  : kind === "vaccination"
-                                    ? "Registrera vaccination"
-                                    : "Registrera bildutlåtande"}
-                              </strong>
-                              <small>
-                                {kind === "lab"
-                                  ? "Resultat, källa och referensintervall"
-                                  : kind === "vaccination"
-                                    ? "Vaccin, dos och vaccinationsdatum"
-                                    : "Undersökning och granskat utlåtande"}
-                              </small>
-                            </span>
-                            <Plus size={18} />
-                          </button>
-                        ),
-                      )}
-                      <div className="info-note">
-                        <LockKeyhole size={16} />
-                        <p>
-                          Utkast visas för vårdteamet. Publicerade svar blir
-                          tillgängliga i patientens app.
-                        </p>
-                      </div>
-                    </section>
-                  </div>
-                </>
+                  </>} />
               ) : tab === "messages" ? (
                 <PatientMessages
                   key={detail.patient.id}
@@ -1647,25 +1542,6 @@ function Brand() {
         Go<span>Health</span>
         <i>.</i>
       </span>
-    </div>
-  );
-}
-function Stat({
-  label,
-  value,
-  icon,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div className="stat">
-      <div className="stat-icon">{icon}</div>
-      <div>
-        <small>{label}</small>
-        <strong>{value}</strong>
-      </div>
     </div>
   );
 }
