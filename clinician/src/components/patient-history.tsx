@@ -18,7 +18,7 @@ async function load(patientId: string): Promise<HistoryEvent[]> {
 }
 
 function Row({ e }: { e: HistoryEvent }) {
-  const icon = e.action.startsWith("messages") || e.action.startsWith("booking") || e.action.startsWith("consultation")
+  const icon = e.action.startsWith("messages") || e.action.startsWith("booking") || e.action.startsWith("consultation") || e.action.startsWith("certificate")
     ? <MessageSquareText size={16} /> : isChange(e.action) ? <Pencil size={16} /> : <Eye size={16} />;
   return (
     <li className="ph-row">

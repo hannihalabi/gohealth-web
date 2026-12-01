@@ -55,7 +55,7 @@ export function surfaceAllowsPath(host: string | null, path: string, config: Con
   if (surface === "shared") return true;
   if (path === "/api/admin" || path === "/api/activation")
     return surface === "administration";
-  if (path === "/api/clinical" || path.startsWith("/api/clinical/"))
+  if (path === "/api/clinical" || path.startsWith("/api/clinical/") || path === "/api/certificates")
     return surface === "clinical";
   return true;
 }

@@ -15,6 +15,8 @@
     "@supabase/supabase-js": "2.119.0",
     "lucide-react": "1.74.0",
     "next": "16.4.6",
+    "nodemailer": "10.6.2",
+    "pdf-lib": "1.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tus-js-client": "4.3.1",

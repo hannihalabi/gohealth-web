@@ -28,6 +28,9 @@ const changes: Record<string, string> = {
   "consultation.send": "skickade en konsultation om patienten",
   "consultation.reply": "svarade på en konsultation om patienten",
   "consultation.close": "avslutade en konsultation om patienten",
+  "certificate.sign": "signerade ett intyg",
+  "certificate.send": "skickade ett intyg till patientens e-post",
+  "certificate.send_failed": "försökte skicka ett intyg, men utskicket misslyckades",
 };
 const access: Record<string, string> = {
   "patient.open": "öppnade journalen",
@@ -40,6 +43,8 @@ const access: Record<string, string> = {
   "patient.open_vital_history": "läste vitalhistorik",
   "patient.read_history": "läste historiken",
   "messages.read": "läste meddelanden",
+  "certificate.list": "öppnade intygen",
+  "certificate.read": "öppnade ett intyg",
   "record.download_ct_archive": "öppnade bildarkivet för",
   "patient.sync_vitals": "synkade hälsodata",
   "patient.sync_all_app_values": "synkade hälsodata",

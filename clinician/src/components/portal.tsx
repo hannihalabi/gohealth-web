@@ -12,6 +12,7 @@ import { InboxView, type InboxFilter } from "@/components/inbox-view";
 import { CalendarView } from "@/components/calendar-view";
 import { ColleaguesView } from "@/components/colleagues-view";
 import { PatientHistory } from "@/components/patient-history";
+import { CertificatesView, type CertificateDrafts } from "@/components/certificates-view";
 import { PatientSearch } from "@/components/patient-search";
 import { RailControls, useRail } from "@/components/rail";
 import { RoleBadge } from "@/components/role-badge";
@@ -29,6 +30,7 @@ import {
   Contact,
   Download,
   FileCheck2,
+  FilePen,
   FlaskConical,
   Heart,
   History,
@@ -98,6 +100,7 @@ const tabs = [
   ["vaccination", "Vaccinationer", Syringe],
   ["vitals", "Vitalparametrar", Activity],
   ["messages", "Meddelanden", MessageSquareText],
+  ["certificates", "Skriv intyg", FilePen],
   ["history", "Historik", History],
 ] as const;
 type Tab = (typeof tabs)[number][0];
@@ -286,6 +289,8 @@ export function Portal({
       window.removeEventListener("click", close);
     };
   }, []);
+  // Unsent certificate texts survive a tab switch. Memory only, and cleared at logout.
+  const certificateDrafts = useRef<CertificateDrafts>(new Map());
   const demoCache = useRef(new Map<string, PatientDetail>()),
     requestId = useRef(0),
     listRequestId = useRef(0);
@@ -492,6 +497,7 @@ export function Portal({
 
   const historyEnabled = !checking && !!session && portalSessionReady(session) && session.clinical !== false && !administration;
   const accountId = session?.userId;
+  useEffect(() => { certificateDrafts.current.clear(); }, [accountId]);
 
   useEffect(() => {
     if (!historyEnabled) {
@@ -763,6 +769,7 @@ export function Portal({
     }
   }
   async function logout() {
+    certificateDrafts.current.clear();
     clearPortalHistory(storageKey);
     requestId.current++;
     listRequestId.current++;
@@ -1397,6 +1404,15 @@ export function Portal({
                   onCalendar={() => {
                     showView("calendar");
                   }}
+                />
+              ) : tab === "certificates" ? (
+                <CertificatesView
+                  key={detail.patient.id}
+                  patient={detail.patient}
+                  signer={{ name: session.name, role: session.role }}
+                  clinic={session.organizations?.[0]?.name ?? "GoHealth"}
+                  demo={demo}
+                  drafts={certificateDrafts.current}
                 />
               ) : tab === "history" ? (
                 <PatientHistory
