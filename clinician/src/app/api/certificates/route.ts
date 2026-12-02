@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { z } from "zod";
 import { portalSessionReady } from "@/lib/administration";
 import { renderCertificate } from "@/lib/certificate-pdf";
@@ -16,7 +18,6 @@ const command = z.discriminatedUnion("action", [
     id: z.uuid(),
     template: z.string().max(40),
     values: z.record(z.string().max(40), z.string().max(4000)),
-    place: z.string().trim().min(1).max(80),
     signature: signatureSchema,
     email: emailSchema,
   }).strict(),
@@ -39,12 +40,14 @@ function requireMail() {
   return settings;
 }
 
+type Colleague = { name: string; email: string | null; phone: string | null; self: boolean };
+async function colleagues(db: Db) {
+  const { data, error } = await db.rpc("clinician_colleagues");
+  return error ? [] : (data as { colleagues: Colleague[] }).colleagues;
+}
 /** The e-mail of a signer who is not the person sending now. An ambiguous name gives none rather than a guess. */
 async function colleagueEmail(db: Db, name: string) {
-  const { data, error } = await db.rpc("clinician_colleagues");
-  if (error) return null;
-  const emails = new Set((data as { colleagues: { name: string; email: string | null }[] }).colleagues
-    .filter((c) => c.name === name).map((c) => c.email));
+  const emails = new Set((await colleagues(db)).filter((c) => c.name === name).map((c) => c.email));
   return emails.size === 1 ? [...emails][0] : null;
 }
 
@@ -71,8 +74,18 @@ export async function POST(request: Request) {
     if (!(session.clinical ?? session.staff) || !portalSessionReady(session))
       throw new ApiError(403, "Logga in med ditt vårdgivarkonto för att fortsätta.");
     switch (body.action) {
-      case "context":
-        return json(await call(db, "context", { patient: body.patientId }));
+      case "context": {
+        const [context, staff] = await Promise.all([
+          call<CertificateContext>(db, "context", { patient: body.patientId }), colleagues(db),
+        ]);
+        // Suggestions for the issuer fields. As in the mail, a private login address is never put in front of a patient.
+        const settings = mailSettings();
+        return json({ ...context, signer: {
+          ...context.signer,
+          email: (settings && signerReplyTo(settings.user, user.email)) ?? null,
+          phone: staff.find((c) => c.self)?.phone ?? null,
+        } });
+      }
       case "pdf":
         return json(await call(db, "pdf", { id: body.id }));
       case "retry": {
@@ -91,8 +104,9 @@ export async function POST(request: Request) {
         const context = await call<CertificateContext>(db, "context", { patient: body.patientId });
         const issued = todayInStockholm();
         const pdf = await renderCertificate({
-          id: body.id, template, values: body.values, place: body.place, signature: body.signature, issued,
-          patient: context.patient, signer: context.signer, clinic: context.clinic,
+          id: body.id, template, values: body.values, signature: body.signature, issued,
+          form: await readFile(join(process.cwd(), "public", "certificates", `${template.id}.pdf`)),
+          patient: context.patient, signer: context.signer,
         });
         const stored = await call<Stored>(db, "create", {
           patient: body.patientId, id: body.id, template: template.id, title: template.name,

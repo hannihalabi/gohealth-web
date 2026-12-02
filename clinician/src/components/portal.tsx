@@ -1340,7 +1340,7 @@ export function Portal({
                 <CertificatesView
                   key={detail.patient.id}
                   patient={detail.patient}
-                  signer={{ name: session.name, role: session.role }}
+                  signer={{ name: session.name, role: session.role, email: session.email }}
                   clinic={session.organizations?.[0]?.name ?? "GoHealth"}
                   demo={demo}
                   drafts={certificateDrafts.current}

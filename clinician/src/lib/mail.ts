@@ -45,7 +45,7 @@ export function certificateMessage(from: string, to: string, clinic: string, sig
     from,
     to,
     ...(replyTo ? { replyTo } : {}),
-    subject: "Ditt intyg från GoHealth",
+    subject: "Ditt intyg från Hemläkare.se",
     text: `Hej!\n\nHär kommer intyget som ${signer} vid ${clinic} har utfärdat och signerat. Det finns bifogat som PDF.\n\n${questions}\n\nHälsningar\n${clinic}`,
     attachments: [{ filename: fileName, content: Buffer.from(pdf), contentType: "application/pdf" }],
   };

@@ -61,9 +61,11 @@ select pg_temp.ce_assert(pg_temp.ce_context()->'items'->0->>'status' = 'sent' an
 select pg_temp.ce_denied($$select pg_temp.ce_call('retry', pg_temp.ce_args(1, '', 'a@example.invalid'))$$, '22023', 'sent is final');
 select pg_temp.ce_denied($$select pg_temp.ce_call('result', pg_temp.ce_args(1, '', '') || '{"sent":false}')$$, '22023', 'sent cannot become failed');
 select pg_temp.ce_assert(length(pg_temp.ce_call('pdf', pg_temp.ce_args(1, '', ''))->>'pdf') = 200, 'stored pdf is readable');
+select pg_temp.ce_assert(pg_temp.ce_call('create', pg_temp.ce_args(4, 'utlatande', 'a@example.invalid'))->>'template' = 'utlatande', 'a doctor signs a statement');
 
 select pg_temp.ce_claims(2);
 select pg_temp.ce_denied($$select pg_temp.ce_call('create', pg_temp.ce_args(2, 'sjukintyg', 'a@example.invalid'))$$, '22023', 'nurse cannot sign a medical certificate');
+select pg_temp.ce_denied($$select pg_temp.ce_call('create', pg_temp.ce_args(5, 'utlatande', 'a@example.invalid'))$$, '22023', 'nurse cannot sign a statement');
 select pg_temp.ce_assert(pg_temp.ce_call('create', pg_temp.ce_args(3, 'narvaro', 'a@example.invalid'))->>'signedBy' = 'Nurse Cert', 'nurse signs attendance');
 
 select pg_temp.ce_claims(3);

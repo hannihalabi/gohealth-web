@@ -3,6 +3,8 @@ import { ctArchiveUploadOrigin } from "./src/lib/ct-archive";
 const config: NextConfig = {
   poweredByHeader: false,
   outputFileTracingRoot: process.cwd(),
+  // The certificate route reads the blank forms from disk; nothing imports them.
+  outputFileTracingIncludes: { "/api/certificates": ["./public/certificates/*.pdf"] },
   async headers() {
     const supabaseUrl = process.env.SUPABASE_URL;
     const storageOrigins = supabaseUrl

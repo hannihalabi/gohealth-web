@@ -1,16 +1,18 @@
 "use client";
-import { ArrowLeft, Download, Eraser, FilePen, RefreshCw, Send, X } from "lucide-react";
+import { ArrowLeft, Download, Eraser, FilePen, PenLine, RefreshCw, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
+import type { Box, CertificateForm, FormField } from "@/lib/certificate-form";
+import type { Fit, Fitted } from "@/lib/certificate-pdf";
 import {
-  certificateFileName, checkCertificate, emailSchema, labelHeight, layout, page, placeArea, signatureArea,
-  signaturePixels, templateById, templates, textStyle, todayInStockholm,
-  type CertificateContext, type CertificateItem, type Template, type Values,
+  autoValue, certificateFileName, CertificateError, checkCertificate, emailSchema, signaturePixels, templateById,
+  templates, todayInStockholm,
+  type CertificateContext, type CertificateItem, type FieldSpec, type Template, type Values,
 } from "@/lib/certificates";
 import { roleName } from "@/lib/history";
 import type { Patient } from "@/lib/model";
 import "./certificates-view.css";
 
-export type CertificateDrafts = Map<string, { values: Values; place: string }>;
+export type CertificateDrafts = Map<string, Values>;
 
 async function post<T>(body: unknown): Promise<T> {
   const r = await fetch("/api/certificates", {
@@ -35,25 +37,50 @@ function download(base64: string, fileName: string) {
 const toBase64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
 const statusText = { sent: "Skickat", failed: "Inte skickat", sending: "Skickas" } as const;
 const when = (iso: string) => new Date(iso).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Stockholm" });
-/** Position on the A4 sheet, in the same points as the PDF. */
-const at = (x: number, y: number, width?: number, height?: number): CSSProperties => ({
-  left: `calc(var(--pt) * ${x})`,
-  top: `calc(var(--pt) * ${y})`,
-  ...(width ? { width: `calc(var(--pt) * ${width})` } : {}),
-  ...(height ? { height: `calc(var(--pt) * ${height})` } : {}),
+/** Position on the page, in the same points as the PDF. */
+const at = (box: Pick<Box, "x" | "y" | "width" | "height">): CSSProperties => ({
+  left: `calc(var(--pt) * ${box.x})`, top: `calc(var(--pt) * ${box.y})`,
+  width: `calc(var(--pt) * ${box.width})`, height: `calc(var(--pt) * ${box.height})`,
 });
+async function blankForm(template: Template) {
+  const r = await fetch(`/certificates/${template.id}.pdf`);
+  if (!r.ok) throw new Error("Blanketten kunde inte hämtas.");
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/** The issuer's own details from the last certificate, kept in this browser. Never anything about a patient. */
+const issuerKey = (signer: CertificateContext["signer"]) => `gohealth.certificate-issuer.${signer.name}`;
+function remembered(signer: CertificateContext["signer"]): Values {
+  try { return JSON.parse(localStorage.getItem(issuerKey(signer)) ?? "{}") as Values; } catch { return {}; }
+}
+function rememberIssuer(template: Template, values: Values, signer: CertificateContext["signer"]) {
+  const next = remembered(signer);
+  for (const field of template.fields) if (field.remember) next[field.remember] = values[field.key]?.trim() ?? "";
+  try { localStorage.setItem(issuerKey(signer), JSON.stringify(next)); } catch { /* storage unavailable */ }
+}
+function startValues(template: Template, context: CertificateContext, patient: Patient): Values {
+  const saved = remembered(context.signer);
+  const suggestions = {
+    role: roleName(context.signer.role) ?? "", clinic: context.clinic, phone: context.signer.phone ?? "", email: context.signer.email ?? "",
+    patientContact: [patient.phone, patient.email].filter(Boolean).join(", "),
+  };
+  return Object.fromEntries(template.fields.flatMap((field) => {
+    const value = (field.remember && saved[field.remember]) || (field.prefill && suggestions[field.prefill]);
+    return value ? [[field.key, value]] : [];
+  }));
+}
 
 /** "Skriv intyg": choose a form, fill it in on the page, sign at the bottom and e-mail the PDF to the patient. */
 export function CertificatesView({ patient, signer, clinic, demo, drafts }: {
   patient: Patient;
-  signer: { name: string; role: string };
+  signer: CertificateContext["signer"];
   clinic: string;
   demo: boolean;
   drafts: CertificateDrafts;
 }) {
   const [context, setContext] = useState<CertificateContext | null>(demo ? {
     patient: { name: patient.display_name, identity: patient.identity_label, verified: patient.identity_verified },
-    signer, clinic, email: null, items: [],
+    signer, clinic, email: patient.email ?? null, items: [],
   } : null);
   const [template, setTemplate] = useState<Template | null>(null);
   const [error, setError] = useState("");
@@ -105,6 +132,7 @@ export function CertificatesView({ patient, signer, clinic, demo, drafts }: {
       key={template.id}
       template={template}
       context={context}
+      patient={patient}
       draftKey={`${patient.id}:${template.id}`}
       drafts={drafts}
       onClose={() => setTemplate(null)}
@@ -113,7 +141,7 @@ export function CertificatesView({ patient, signer, clinic, demo, drafts }: {
           const { renderCertificate } = await import("@/lib/certificate-pdf");
           const issued = todayInStockholm();
           demoFiles.current.set(input.id, toBase64(await renderCertificate({
-            ...input, template, issued, patient: context.patient, signer: context.signer, clinic: context.clinic,
+            ...input, template, issued, form: await blankForm(template), patient: context.patient, signer: context.signer,
           })));
           const now = new Date().toISOString();
           setContext({ ...context, email: input.email, items: [{ id: input.id, template: template.id, title: template.name,
@@ -145,7 +173,7 @@ export function CertificatesView({ patient, signer, clinic, demo, drafts }: {
       <div className="panel-heading">
         <div>
           <h2>Skriv intyg</h2>
-          <p>Välj blankett, fyll i, signera längst ned och skicka till patientens e-post.</p>
+          <p>Välj blankett, fyll i den, signera och skicka till patientens e-post.</p>
         </div>
         <FilePen size={20} />
       </div>
@@ -193,125 +221,113 @@ export function CertificatesView({ patient, signer, clinic, demo, drafts }: {
   );
 }
 
-type SendInput = { id: string; values: Values; place: string; signature: string; email: string };
+type SendInput = { id: string; values: Values; signature: string; email: string };
 
-function Sheet({ template, context, draftKey, drafts, onClose, onSend }: {
+/** The form's own pages, with an input on every box. */
+function Sheet({ template, context, patient, draftKey, drafts, onClose, onSend }: {
   template: Template;
   context: CertificateContext;
+  patient: Patient;
   draftKey: string;
   drafts: CertificateDrafts;
   onClose: () => void;
   onSend: (input: SendInput) => Promise<void>;
 }) {
-  const [values, setValues] = useState<Values>(() => drafts.get(draftKey)?.values ?? {});
-  const [place, setPlace] = useState(() => drafts.get(draftKey)?.place ?? "");
+  const [blank, setBlank] = useState<{ bytes: Uint8Array; form: CertificateForm; fit: Fit } | null>(null);
+  const [values, setValues] = useState<Values>(() => drafts.get(draftKey) ?? startValues(template, context, patient));
   const [signature, setSignature] = useState("");
+  const [signing, setSigning] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   // One id per filled-in form, so a double click or a retry can never issue it twice.
   const [id] = useState(() => crypto.randomUUID());
-  const issued = todayInStockholm();
-  useEffect(() => { drafts.set(draftKey, { values, place }); }, [drafts, draftKey, values, place]);
+  const facts = { patient: context.patient, signer: context.signer, issued: todayInStockholm() };
+  useEffect(() => { drafts.set(draftKey, values); }, [drafts, draftKey, values]);
+  useEffect(() => {
+    let active = true;
+    Promise.all([blankForm(template), import("@/lib/certificate-pdf")])
+      .then(async ([bytes, { openForm }]) => { const opened = await openForm(bytes); if (active) setBlank({ bytes, ...opened }); })
+      .catch((e: Error) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [template]);
   const set = (key: string, value: string) => { setValues((v) => ({ ...v, [key]: value })); setError(""); };
 
   async function review(e: FormEvent) {
     e.preventDefault();
+    if (!blank) return;
     setError("");
     try {
-      checkCertificate(template, values, place);
-      if (!signature) throw new Error("Signera längst ned innan du skickar.");
+      checkCertificate(template, values);
+      if (!signature) {
+        setSigning(true);
+        throw new Error("Signera innan du skickar.");
+      }
       // Build the PDF once here, so text that does not fit is reported before anything is sent.
       const { renderCertificate } = await import("@/lib/certificate-pdf");
-      await renderCertificate({ id, template, values, place, signature, issued, patient: context.patient, signer: context.signer, clinic: context.clinic });
+      await renderCertificate({ id, template, form: blank.bytes, values, signature, ...facts });
       setConfirming(true);
     } catch (err) {
       setError((err as Error).message);
+      const field = err instanceof CertificateError && err.field ? document.getElementById(`cert-${err.field}`) : null;
+      field?.scrollIntoView({ block: "center" });
+      field?.focus({ preventScroll: true });
     }
   }
   async function submit(email: string) {
     setBusy(true);
     try {
-      await onSend({ id, values, place: place.trim(), signature, email });
+      await onSend({ id, values, signature, email });
+      rememberIssuer(template, values, context.signer);
     } catch (err) {
       setError((err as Error).message);
       setConfirming(false);
       setBusy(false);
     }
   }
-  const right = page.width - page.margin;
   return (
     <form className="cert-editor" onSubmit={(e) => void review(e)} noValidate>
       <div className="cert-toolbar">
         <button type="button" className="button secondary" onClick={onClose}><ArrowLeft size={15} /> Alla blanketter</button>
         <span>{context.email ? <>Skickas till <strong>{context.email}</strong></> : "Ingen e-postadress registrerad. Du anger den när du skickar."}</span>
       </div>
-      <div className="cert-scroll">
-        <div className="cert-sheet">
-          <div className="cert-page">
-            <span className="cert-brand" style={at(page.margin, 38)}>GoHealth</span>
-            <span className="cert-muted" style={at(page.margin, 58, 300)}>{context.clinic}</span>
-            <span className="cert-muted cert-issued" style={at(right - 160, 42, 160)}>Utfärdat {issued}</span>
-            <hr style={at(page.margin, 82, right - page.margin)} />
-            <h2 style={at(page.margin, 96, right - page.margin)}>{template.title}</h2>
-            <p className="cert-intro" style={at(page.margin, 121, right - page.margin)}>{template.intro}</p>
-            <div className="cert-patient" style={at(page.margin, 150, right - page.margin, 44)} />
-            <span className="cert-small" style={at(page.margin + 10, 156)}>Patient</span>
-            <strong className="cert-name" style={at(page.margin + 10, 171, 300)}>{context.patient.name}</strong>
-            <span className="cert-small" style={at(380, 156)}>Personnummer / identitet</span>
-            <strong className="cert-name" style={at(380, 171)}>{context.patient.identity}</strong>
-
-            {layout(template).map((box) => {
-              const fieldId = `cert-${template.id}-${box.key}`;
-              const position = at(box.x, box.y + labelHeight, box.width, box.height);
-              return (
-                <div key={box.key}>
-                  <label className="cert-label" htmlFor={fieldId} style={at(box.x, box.y, box.width)}>
-                    {box.label}{box.required && <em aria-hidden="true"> *</em>}
-                  </label>
-                  {box.type === "choice" ? (
-                    <div className="cert-choice" role="radiogroup" aria-label={box.label} style={position}>
-                      {box.options!.map((option, i) => (
-                        <label key={option}>
-                          <input id={i === 0 ? fieldId : undefined} type="radio" name={fieldId} checked={values[box.key] === option}
-                            onChange={() => set(box.key, option)} />
-                          {option}
-                        </label>
-                      ))}
-                    </div>
-                  ) : box.type === "textarea" ? (
-                    <textarea id={fieldId} className="cert-input" style={position} maxLength={4000} required={box.required}
-                      value={values[box.key] ?? ""} onChange={(e) => set(box.key, e.target.value)} />
-                  ) : (
-                    <input id={fieldId} className="cert-input" style={position} type={box.type} required={box.required}
-                      maxLength={box.type === "text" ? 120 : undefined}
-                      value={values[box.key] ?? ""} onChange={(e) => set(box.key, e.target.value)} />
-                  )}
-                </div>
-              );
-            })}
-
-            <p className="cert-statement" style={at(page.margin, 623, right - page.margin)}>{template.statement}</p>
-            <hr style={at(page.margin, 656, right - page.margin)} />
-            <label className="cert-label" htmlFor="cert-place" style={at(placeArea.x, placeArea.y - labelHeight)}>Ort<em aria-hidden="true"> *</em></label>
-            <input id="cert-place" className="cert-input" style={at(placeArea.x, placeArea.y, placeArea.width, placeArea.height)}
-              maxLength={60} required value={place} onChange={(e) => { setPlace(e.target.value); setError(""); }} />
-            <span className="cert-label" style={at(placeArea.x, 720)}>Datum för signering</span>
-            <span className="cert-value" style={at(placeArea.x, 732)}>{issued}</span>
-            <span className="cert-label" style={at(signatureArea.x, signatureArea.y - labelHeight)}>Underskrift<em aria-hidden="true"> *</em></span>
-            <SignaturePad style={at(signatureArea.x, signatureArea.y, signatureArea.width, signatureArea.height)}
-              onChange={(value) => { setSignature(value); setError(""); }} />
-            <strong className="cert-signer" style={at(signatureArea.x, signatureArea.y + signatureArea.height + 5)}>{context.signer.name}</strong>
-            <span className="cert-small" style={at(signatureArea.x, signatureArea.y + signatureArea.height + 19, signatureArea.width)}>
-              {roleName(context.signer.role)}, {context.clinic}
-            </span>
+      {!blank ? !error && <p className="cert-empty">Öppnar blanketten…</p> : (
+        <div className="cert-scroll">
+          <div className="cert-sheet">
+            {blank.form.pages.map((page, index) => (
+              <section key={index} className="cert-page" aria-label={`Sida ${index + 1} av ${blank.form.pages.length}`}
+                style={{ aspectRatio: `${page.width} / ${page.height}`, "--pt": `calc(100cqw / ${page.width})` } as CSSProperties}>
+                <svg viewBox={`0 0 ${page.width} ${page.height}`} aria-hidden="true">
+                  {page.shapes.map((shape, i) => shape.kind === "path"
+                    ? <path key={i} d={shape.d} fill={shape.fill ?? "none"} fillRule="evenodd" stroke={shape.stroke} strokeWidth={shape.width} />
+                    : <text key={i} x={shape.x} y={shape.y} fontSize={shape.size} fontWeight={shape.bold ? 700 : 400} fill={shape.fill} xmlSpace="preserve">{shape.text}</text>)}
+                </svg>
+                {template.fields.map((spec) => {
+                  const field = blank.form.fields.find((f) => f.name === spec.key && f.page === index);
+                  return field && (
+                    <CertificateInput key={spec.key} spec={spec} field={field} fit={blank.fit}
+                      value={spec.auto ? autoValue(spec.auto, facts) : values[spec.key] ?? ""} onChange={(value) => set(spec.key, value)} />
+                  );
+                })}
+                {blank.form.signature.page === index && (
+                  <button type="button" className={"cert-sign" + (signature ? " is-signed" : "")} style={at(blank.form.signature)}
+                    aria-label={signature ? "Underskriften är klar. Signera om." : "Signera"} onClick={() => setSigning(true)}>
+                    {signature ? <><img src={signature} alt="" /><span>Signera om</span></> : <><PenLine size={15} /> Signera här</>}
+                  </button>
+                )}
+              </section>
+            ))}
           </div>
         </div>
-      </div>
+      )}
       <div className="cert-send">
         {error && <div className="alert error" role="alert">{error}</div>}
-        <button type="submit" className="button primary" disabled={busy}><Send size={16} /> Skicka</button>
+        <button type="submit" className="button primary" disabled={busy || !blank}><Send size={16} /> Skicka</button>
       </div>
+      {signing && (
+        <SignatureDialog name={context.signer.name} onClose={() => setSigning(false)}
+          onSign={(png) => { setSignature(png); setSigning(false); setError(""); }} />
+      )}
       {confirming && (
         <EmailDialog title={template.name} email={context.email ?? ""} patientName={context.patient.name} busy={busy}
           onClose={() => setConfirming(false)} onSubmit={(email) => void submit(email)} />
@@ -320,12 +336,60 @@ function Sheet({ template, context, draftKey, drafts, onClose, onSend }: {
   );
 }
 
-/** Draw with mouse, finger or pen. Reports a PNG once there is a real stroke, and "" when cleared. */
-function SignaturePad({ style, onChange }: { style: CSSProperties; onChange: (png: string) => void }) {
+/** One box on the page. The text shrinks exactly as it will in the PDF, and says so when it is too long. */
+function CertificateInput({ spec, field, fit, value, onChange }: {
+  spec: FieldSpec;
+  field: FormField;
+  fit: Fit;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  let fitted: Fitted | null = null, problem = "";
+  try {
+    fitted = fit(value, field);
+    if (!fitted) problem = "För lång text";
+  } catch {
+    problem = "Tecken som inte kan skrivas ut";
+  }
+  const shared = {
+    id: `cert-${spec.key}`,
+    "aria-label": spec.label,
+    "aria-required": spec.required,
+    "aria-invalid": !!problem,
+    className: "cert-input" + (spec.auto ? " is-auto" : "") + (spec.required && !value ? " is-required" : "") + (problem ? " is-long" : ""),
+    style: { ...at(field), fontSize: `calc(var(--pt) * ${fitted?.size ?? 7})` },
+    value,
+  };
+  const edit = { ...shared, maxLength: field.maxLength ?? 4000, onChange: (e: { target: { value: string } }) => onChange(e.target.value) };
+  return (
+    <>
+      {spec.auto ? <input {...shared} readOnly tabIndex={-1} title="Fylls i automatiskt" />
+        : spec.type === "choice" ? (
+          <select {...shared} onChange={edit.onChange}>
+            <option value="" />
+            {spec.options!.map((option) => <option key={option}>{option}</option>)}
+          </select>
+        ) : field.multiline ? <textarea {...edit} spellCheck />
+          : <input {...edit} type={spec.type ?? "text"} autoComplete="off" />}
+      {problem && (
+        <span className="cert-problem" style={{ left: `calc(var(--pt) * ${field.x + field.width})`, top: `calc(var(--pt) * ${field.y})` }}>{problem}</span>
+      )}
+    </>
+  );
+}
+
+/** Draw with mouse, finger or pen. Hands over a PNG cut to the strokes, so it fills the box on the form. */
+function SignatureDialog({ name, onClose, onSign }: { name: string; onClose: () => void; onSign: (png: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const last = useRef<{ x: number; y: number } | null>(null);
   const drawn = useRef(0);
   const [signed, setSigned] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
   const point = (e: PointerEvent<HTMLCanvasElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return {
@@ -338,7 +402,7 @@ function SignaturePad({ style, onChange }: { style: CSSProperties; onChange: (pn
     if (!from || !ctx) return;
     const to = point(e);
     ctx.strokeStyle = "#17142b";
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 5;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
@@ -349,28 +413,46 @@ function SignaturePad({ style, onChange }: { style: CSSProperties; onChange: (pn
     last.current = to;
   }
   function stop() {
-    if (!last.current) return;
     last.current = null;
     // A dot or an accidental tap is not a signature.
-    if (drawn.current < 60) return;
-    setSigned(true);
-    onChange(canvas.current!.toDataURL("image/png"));
+    if (drawn.current >= 60) setSigned(true);
   }
   function clear() {
     canvas.current?.getContext("2d")?.clearRect(0, 0, signaturePixels.width, signaturePixels.height);
     drawn.current = 0;
     setSigned(false);
-    onChange("");
+  }
+  function done() {
+    const source = canvas.current!, { width, height } = signaturePixels;
+    const alpha = source.getContext("2d")!.getImageData(0, 0, width, height).data;
+    let x0: number = width, y0: number = height, x1 = 0, y1 = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (alpha[(y * width + x) * 4 + 3]) {
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const cut = document.createElement("canvas");
+    cut.width = x1 - x0 + 1;
+    cut.height = y1 - y0 + 1;
+    cut.getContext("2d")!.drawImage(source, -x0, -y0);
+    onSign(cut.toDataURL("image/png"));
   }
   return (
-    <div className="cert-signature" style={style}>
-      <canvas ref={canvas} width={signaturePixels.width} height={signaturePixels.height} aria-label="Signaturfält. Rita din underskrift."
-        onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); last.current = point(e); }}
-        onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} />
-      {signed ? (
-        <button type="button" onClick={clear}><Eraser size={12} /> Rensa</button>
-      ) : <span>Signera här</span>}
-    </div>
+    <dialog ref={dialog} className="dialog" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      <div className="dialog-heading">
+        <h2>Signera intyget</h2>
+        <button type="button" className="icon-button" aria-label="Stäng" onClick={onClose}><X size={20} /></button>
+      </div>
+      <p className="cert-dialog-text">Rita din underskrift med mus, finger eller penna.</p>
+      <div className="cert-signature">
+        <canvas ref={canvas} width={signaturePixels.width} height={signaturePixels.height} aria-label="Signaturfält. Rita din underskrift."
+          onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); last.current = point(e); }}
+          onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} />
+        <span>{name}</span>
+      </div>
+      <div className="cert-dialog-actions">
+        <button type="button" className="button secondary" onClick={clear}><Eraser size={15} /> Rensa</button>
+        <button type="button" className="button primary" disabled={!signed} onClick={done}>Använd underskriften</button>
+      </div>
+    </dialog>
   );
 }
 

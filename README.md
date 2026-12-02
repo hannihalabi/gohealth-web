@@ -20,7 +20,9 @@ Vercel-projektet `gohealth-clinician` bygger från `clinician/` i det här repot
 
 Fliken **Skriv intyg** i patientvyn skapar en signerad PDF och mejlar den till patienten. Innan den används i produktion:
 
-1. Tillämpa `supabase/migrations/20261201160000_certificates.sql`.
+1. Tillämpa `supabase/migrations/20261201160000_certificates.sql` och `20261202080000_certificate_statement.sql`.
 2. Ange `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` och `SMTP_FROM` som miljövariabler i Vercel. Utan dem skickas inget och portalen säger det. Patientens svar går till den signerande personens inloggningsadress, om den ligger på samma domän som `SMTP_USER`; annars till avsändarkontot.
 
-Mejlet går över TLS till SMTP-servern, men bilagan är inte krypterad för mottagaren. Signaturen är en ritad underskrift, inte en e-legitimation. Blanketterna är GoHealths egna och ersätter inte myndigheternas officiella blanketter.
+Mejlet går över TLS till SMTP-servern, men bilagan är inte krypterad för mottagaren. Signaturen är en ritad underskrift, inte en e-legitimation. Blanketterna är Hemläkare.se:s egna och ersätter inte myndigheternas officiella blanketter.
+
+Blanketterna är PDF-filerna i `clinician/public/certificates/`. Portalen visar samma sidor att fylla i, och det färdiga intyget är sidorna med texten inskriven och formulärfälten borttagna. `sjukintyg.pdf` och `utlatande.pdf` är klinikens egna original; de fyra andra ritas av `node scripts/build-certificate-forms.mjs` (kör från `clinician/`). Byter du en fil måste fältnamnen stämma med `src/lib/certificates.ts`; testerna kontrollerar det.
