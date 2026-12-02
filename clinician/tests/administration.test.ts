@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   administrationCommand,
   invitationState,
+  patientTotals,
   portalSessionReady,
+  type AdministrationData,
   type Invitation,
 } from "../src/lib/administration";
 const organizationId = "30000000-0000-4000-8000-000000000001";
@@ -87,4 +89,16 @@ test("care team edits require clinic scope, explicit doctor selection and a revi
   assert.equal(administrationCommand.safeParse({ ...command, doctorId: undefined }).success, false);
   assert.equal(administrationCommand.safeParse({ ...command, revision: -1 }).success, false);
   assert.equal(administrationCommand.safeParse({ ...command, grantPatientAccess: true }).success, false);
+});
+
+test("patient totals come from the database when it sends them, not from the bounded list", () => {
+  const patient = (id: string, active = true, identity_verified = true) =>
+    ({ id, display_name: id, identity_label: id, identity_verified, active, revision: 1 });
+  const data: AdministrationData = {
+    members: [], invitations: [], audit: [],
+    patients: [patient("a"), patient("b", true, false), patient("c", false)],
+    assignments: [{ patient_id: "a", clinician_id: "x", active: true, revision: 1 }, { patient_id: "b", clinician_id: "x", active: false, revision: 2 }],
+  };
+  assert.deepEqual(patientTotals(data), { patients: 2, unassigned: 1, unverified: 1 });
+  assert.deepEqual(patientTotals({ ...data, totals: { patients: 130, unassigned: 10, unverified: 4 } }), { patients: 130, unassigned: 10, unverified: 4 });
 });

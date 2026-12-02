@@ -27,6 +27,7 @@ import {
 import {
   administrationCommand,
   invitationState,
+  patientTotals,
   clinicalRoles,
   roleNames,
   teamRoles,
@@ -147,6 +148,8 @@ export function AdministrationWorkspace({
     [tab, setTab] = useState<"overview" | "newpatients" | "messages" | "system" | "staff" | "patients" | "history">("overview"),
     [data, setData] = useState<AdministrationData | null>(null),
     [query, setQuery] = useState(""),
+    // The search that `data` was fetched with. Not always what stands in the search field.
+    [searched, setSearched] = useState(""),
     [showAll, setShowAll] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -167,10 +170,11 @@ export function AdministrationWorkspace({
   const cache = useRef(demoData()),
     epoch = useRef(0),
     readId = useRef(0);
-  async function load(search = query) {
+  async function load(search: string, silent = false) {
+    if (silent && busy) return;
     const current = epoch.current,
       request = ++readId.current;
-    setBusy(true);
+    if (!silent) setBusy(true);
     try {
       const value = demo
         ? {
@@ -185,18 +189,33 @@ export function AdministrationWorkspace({
         : await call({ action: "snapshot", organizationId, query: search });
       if (current === epoch.current && request === readId.current) {
         setData(value);
+        setSearched(search.trim());
         setError("");
       }
     } catch (e) {
-      if (current === epoch.current && request === readId.current) {
+      if (!silent && current === epoch.current && request === readId.current) {
         setData(null);
         setError((e as Error).message);
       }
     } finally {
-      if (current === epoch.current && request === readId.current)
+      if (!silent && current === epoch.current && request === readId.current)
         setBusy(false);
     }
   }
+  // Numbers changed by a colleague or another tab show up when the window is used again, at most once a minute.
+  const resume = useRef(() => {});
+  const refreshedAt = useRef(0);
+  resume.current = () => {
+    if (demo || busy || editor || !data || document.visibilityState !== "visible" || Date.now() - refreshedAt.current < 60000) return;
+    refreshedAt.current = Date.now();
+    void load(searched, true);
+  };
+  useEffect(() => {
+    refreshedAt.current = Date.now();
+    const onFocus = () => resume.current();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
   useEffect(() => {
     epoch.current++;
     if (session.admin && organizationId) void load("");
@@ -316,7 +335,7 @@ export function AdministrationWorkspace({
           ? "Personen är tillagd för aktivering. Dela aktiveringsadressen och be personen använda exakt samma e-postadress. Inget mejl har skickats automatiskt."
           : "Ändringen är sparad.",
       );
-      await load();
+      await load(searched);
     } catch (e) {
       if (current === epoch.current) {
         if (e instanceof AdministrationError && [401, 403].includes(e.status))
@@ -343,6 +362,8 @@ export function AdministrationWorkspace({
     data?.members.find(
       (m) => m.user_id === session.userId && m.role === "admin",
     )?.display_name ?? session.name;
+  // Totals are only shown from a fetch without a search filter.
+  const clinicData = searched ? null : data;
   return (
     <div className={"workspace administration-workspace" + rail.className} style={rail.style}>
       <header className="admin-topbar">
@@ -437,7 +458,7 @@ export function AdministrationWorkspace({
                 rail.navClick(tab === id && !query && !editor);
                 setTab(id);
                 setShowAll(false);
-                if (query) {
+                if (query || searched) {
                   setQuery("");
                   void load("");
                 }
@@ -475,11 +496,11 @@ export function AdministrationWorkspace({
               {notice}
             </div>
           )}
-          {tab === "messages" ? <AnnouncementsPanel key={organizationId} organizationId={organizationId} demo={demo} /> : tab === "newpatients" ? <PatientsOverview key={organizationId} organizationId={organizationId} demo={demo} registeredFallback={data?.patients.filter((p) => p.active).length ?? 0} /> : tab === "overview" ? <Dashboard data={data} busy={busy} onTab={setTab} /> : tab === "system" ? <SystemOverview
+          {tab === "messages" ? <AnnouncementsPanel key={organizationId} organizationId={organizationId} demo={demo} /> : tab === "newpatients" ? <PatientsOverview key={organizationId} organizationId={organizationId} demo={demo} registeredFallback={data?.patients.filter((p) => p.active).length ?? 0} onChanged={() => void load("", true)} /> : tab === "overview" ? <Dashboard data={clinicData} busy={busy} onTab={setTab} /> : tab === "system" ? <SystemOverview
             key={organizationId}
             organizationId={organizationId}
             demo={demo}
-            administration={data}
+            administration={clinicData}
             onStaff={() => setTab("staff")}
           /> : <>
           {tab === "staff" && <div className="page-heading">
@@ -637,7 +658,7 @@ export function AdministrationWorkspace({
                   onSubmit={(e) => {
                     e.preventDefault();
                     setShowAll(false);
-                    void load();
+                    void load(query);
                   }}
                 >
                   <Search size={18} />
@@ -649,7 +670,9 @@ export function AdministrationWorkspace({
                     autoFocus
                     onChange={(e) => {
                       setQuery(e.target.value);
-                      if (!e.target.value) setShowAll(false);
+                      if (e.target.value) return;
+                      setShowAll(false);
+                      if (searched) void load("");
                     }}
                   />
                   <button className="button primary" disabled={busy}>
@@ -677,7 +700,7 @@ export function AdministrationWorkspace({
                   Koppla patientkonto
                 </button>
               </div>
-              {!query.trim() && !showAll ? (
+              {!searched && !showAll ? (
                 <div className="empty">
                   <Search size={28} />
                   <h3>Sök efter en patient</h3>
@@ -740,6 +763,7 @@ export function AdministrationWorkspace({
                       </tbody>
                     </table>
                   </div>
+                  {data.patients.length >= 100 && <p className="muted">Visar de 100 första. Sök för att hitta fler.</p>}
                 </div>
               ) : (
                 <div className="empty">
@@ -1161,12 +1185,7 @@ function Dashboard({
     waiting = data.invitations.filter(
       (i) => invitationState(i) === "Väntar på aktivering",
     ),
-    activePatients = data.patients.filter((p) => p.active),
-    assigned = new Set(
-      data.assignments.filter((a) => a.active).map((a) => a.patient_id),
-    ),
-    unassigned = activePatients.filter((p) => !assigned.has(p.id)),
-    unverified = activePatients.filter((p) => !p.identity_verified),
+    totals = patientTotals(data),
     load = staff
       .map((m) => ({
         m,
@@ -1179,12 +1198,12 @@ function Dashboard({
     max = Math.max(1, ...load.map((l) => l.n)),
     attention = [
       {
-        n: unassigned.length,
+        n: totals.unassigned,
         label: "Patienter utan behandlare",
         tab: "patients" as const,
       },
       {
-        n: unverified.length,
+        n: totals.unverified,
         label: "Patienter med overifierad identitet",
         tab: "patients" as const,
       },
@@ -1214,7 +1233,7 @@ function Dashboard({
         </button>
         <button onClick={() => onTab("patients")}>
           <ClipboardList size={20} />
-          <strong>{activePatients.length}</strong>
+          <strong>{totals.patients}</strong>
           <span>Patienter</span>
         </button>
         <button onClick={() => onTab("staff")}>

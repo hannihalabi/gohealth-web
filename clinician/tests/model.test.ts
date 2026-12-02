@@ -133,3 +133,10 @@ test("phone numbers and e-mail addresses follow the same rules as the database",
   assert.ok(validEmail("namn@exempel.se"));
   for (const bad of ["inte-en-adress", "namn@exempel", "två ord@exempel.se"]) assert.equal(validEmail(bad), false, bad);
 });
+
+import { directoryCount, directoryLimit } from "../src/lib/model";
+test("a full patient list says that there may be more", () => {
+  assert.equal(directoryCount([]), "0");
+  assert.equal(directoryCount(Array(directoryLimit - 1)), String(directoryLimit - 1));
+  assert.equal(directoryCount(Array(directoryLimit)), `${directoryLimit}+`);
+});

@@ -146,7 +146,10 @@ export type Assignment = {
   active: boolean;
   revision: number;
 };
+export type PatientTotals = { patients: number; unassigned: number; unverified: number };
 export type AdministrationData = {
+  /** Exact totals for the whole clinic. The patient list below is bounded and follows the search. */
+  totals?: PatientTotals;
   members: Member[];
   invitations: Invitation[];
   patients: AdminPatient[];
@@ -159,6 +162,16 @@ export type AdministrationData = {
     details?: { role?: StaffRole; active?: boolean; clinicianId?: string };
   }[];
 };
+export function patientTotals(data: AdministrationData): PatientTotals {
+  if (data.totals) return data.totals;
+  const active = data.patients.filter((p) => p.active);
+  const assigned = new Set(data.assignments.filter((a) => a.active).map((a) => a.patient_id));
+  return {
+    patients: active.length,
+    unassigned: active.filter((p) => !assigned.has(p.id)).length,
+    unverified: active.filter((p) => !p.identity_verified).length,
+  };
+}
 export type PendingAccess = {
   id: string;
   name: string;

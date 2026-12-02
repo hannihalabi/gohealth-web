@@ -130,7 +130,7 @@ export function ColleaguesView({ demo }: { demo: boolean }) {
         </label>
         <div className="col-filters" role="group" aria-label="Filtrera på roll">
           <button type="button" aria-pressed={role === "all"} className={role === "all" ? "is-on" : ""} onClick={() => setRole("all")}>
-            Alla <span>{list?.length ?? 0}</span>
+            Alla {list && <span>{list.length}</span>}
           </button>
           {roles.map(([r, n]) => (
             <button key={r} type="button" aria-pressed={role === r} className={role === r ? "is-on" : ""} onClick={() => setRole(r)}>
@@ -225,7 +225,7 @@ function Workload({ patients, teamSize, grown }: { patients: number; teamSize: n
         <span style={{ transform: `scaleX(${grown ? workloadShare(patients) : 0})` }} />
         <i aria-hidden />
       </div>
-      <span className="col-count"><b>{patients}</b> patienter</span>
+      <span className="col-count"><b>{patients}</b> {patients === 1 ? "patient" : "patienter"}</span>
       {teamSize != null && teamSize > 0 && <small>{teamSize} i teamet</small>}
     </div>
   );

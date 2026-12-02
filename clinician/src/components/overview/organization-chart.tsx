@@ -200,12 +200,12 @@ export function OrganizationChartView({ organizationName, directory, titles, bus
       <div className="team-map-root"><Building2 size={23}/><div><h3>{organizationName}</h3><span>{people} {people === 1 ? "person" : "personer"}</span></div></div>
       <div className="team-map-branches">
         <section className="team-map-branch" aria-label="Administration">
-          <div className="team-map-role"><ShieldCheck size={19}/><h3>Administration</h3><span>{administrators.length}</span></div>
+          <div className="team-map-role"><ShieldCheck size={19}/><h3>Administration</h3><span>{administrators.filter((m) => m.active).length}</span></div>
           <ul className="team-map-people">{administrators.slice(0, limit("admin")).map((member) => <li key={member.user_id}>{card(member)}</li>)}</ul>
           {more("admin", administrators.length)}
         </section>
         <section className="team-map-branch" aria-label="Vårdteam">
-          <div className="team-map-role"><Stethoscope size={19}/><h3>Läkare</h3><span>{teams.length}</span></div>
+          <div className="team-map-role"><Stethoscope size={19}/><h3>Läkare</h3><span>{teams.filter((t) => t.doctor.active).length}</span></div>
           {teams.length ? <ul className="team-map-people">{teams.slice(0, limit("doctor")).map(({ doctor, nurses }) => <li key={doctor.user_id} className="team-doctor-team">
             {card(doctor)}
             <div className="team-nurses"><div className="team-nurses-label"><HeartPulse size={15}/><h4>Team</h4><span>{nurses.length}</span></div>
@@ -214,7 +214,7 @@ export function OrganizationChartView({ organizationName, directory, titles, bus
             </div>
           </li>)}</ul> : <div className="team-map-empty">Inga läkare</div>}
           {more("doctor", teams.length)}
-          {!!unassigned.length && <div className="team-unassigned"><div className="team-nurses-label"><HeartPulse size={15}/><h4>Utan läkare</h4><span>{unassigned.length}</span></div>
+          {!!unassigned.length && <div className="team-unassigned"><div className="team-nurses-label"><HeartPulse size={15}/><h4>Utan läkare</h4><span>{unassigned.filter((m) => m.active).length}</span></div>
             <ul>{unassigned.slice(0, limit("unassigned")).map((nurse) => <li key={nurse.user_id}>{card(nurse)}</li>)}</ul>
             {more("unassigned", unassigned.length)}
           </div>}

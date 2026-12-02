@@ -159,7 +159,14 @@ export type PatientDetail = {
   records: ClinicalRecord[];
   vitals: Vital[];
   audit: { action: string; created_at: string }[];
+  /** How many different metrics the patient has shared, same number as under Vitalparametrar. */
+  metric_count?: number | null;
 };
+/** The database returns at most this many patients per list. */
+export const directoryLimit = 200;
+export function directoryCount(patients: readonly unknown[]) {
+  return patients.length >= directoryLimit ? `${directoryLimit}+` : String(patients.length);
+}
 export function displayStatus(o: Observation) {
   if (o.comparator !== "=" || !Number.isFinite(Number(o.value))) return "Mätt";
   const n = Number(o.value);

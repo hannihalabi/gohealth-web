@@ -59,6 +59,8 @@ import {
 import {
   catalog,
   ClinicalDateError,
+  directoryCount,
+  directoryLimit,
   displayStatus,
   normalizeSearch,
   parseLocalDateTime,
@@ -240,7 +242,11 @@ export function Portal({
       : null,
   );
   const [checking, setChecking] = useState(!demo),
-    [patients, setPatients] = useState<Patient[]>(demo ? demoPatients : []),
+    // Both lists are always unfiltered, so their counts never change with the filter. Null until fetched.
+    [patients, setPatients] = useState<Patient[] | null>(demo ? demoPatients : null),
+    [allPatients, setAllPatients] = useState<Patient[] | null>(null),
+    [filtered, setFiltered] = useState<{ view: View; patients: Patient[] } | null>(null),
+    [listsLoading, setListsLoading] = useState(0),
     [query, setQuery] = useState(""),
     [detail, setDetail] = useState<PatientDetail | null>(null);
   const [busy, setBusy] = useState(false),
@@ -256,7 +262,6 @@ export function Portal({
   const [inboxWaiting, setInboxWaiting] = useState(demo ? 1 : 0),
     [messageCount, setMessageCount] = useState<number | null>(null),
     [consulting, setConsulting] = useState(false),
-    [allPatients, setAllPatients] = useState<Patient[] | null>(null),
     [attest, setAttest] = useState<PendingItem[] | null>(null),
     [attestError, setAttestError] = useState(""),
     [attestLoading, setAttestLoading] = useState(false),
@@ -298,7 +303,10 @@ export function Portal({
   const certificateDrafts = useRef<CertificateDrafts>(new Map());
   const demoCache = useRef(new Map<string, PatientDetail>()),
     requestId = useRef(0),
-    listRequestId = useRef(0);
+    attestRequest = useRef(0),
+    // One order per list: a newer request for one list must never discard the answer for another.
+    listRequests = useRef({ mine: 0, all: 0, filter: 0 });
+  const clinicalReady = !checking && !!session && portalSessionReady(session) && session.clinical !== false && !administration;
   useEffect(() => {
     if (demo) return;
     let active = true;
@@ -316,25 +324,64 @@ export function Portal({
       active = false;
     };
   }, [demo]);
+  const loadList = useCallback(async (scope: "mine" | "all", silent = false) => {
+    const token = ++listRequests.current[scope];
+    if (!silent) setListsLoading((n) => n + 1);
+    try {
+      const value = await findPatients("", scope === "all", demo);
+      if (token === listRequests.current[scope]) (scope === "all" ? setAllPatients : setPatients)(value);
+    } catch (e) {
+      if (!silent && token === listRequests.current[scope]) setError((e as Error).message);
+    } finally {
+      if (!silent) setListsLoading((n) => n - 1);
+    }
+  }, [demo]);
   useEffect(() => {
-    const token = ++listRequestId.current;
-    if (
-      !demo &&
-      session && portalSessionReady(session) &&
-      session.clinical !== false &&
-      !administration
-    )
-      api("clinical", { action: "list", query: "" })
-        .then((value) => {
-          if (token === listRequestId.current) setPatients(value);
-        })
-        .catch((e) => {
-          if (token === listRequestId.current) setError(e.message);
-        });
-    return () => {
-      listRequestId.current++;
+    if (demo || !clinicalReady) return;
+    const requests = listRequests.current;
+    void loadList("mine");
+    // An assignment changed in the administration portal shows up without a new login.
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadList("mine", true);
+      if (routeRef.current.view === "all") void loadList("all", true);
     };
-  }, [demo, session, administration]);
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      requests.mine++;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [demo, clinicalReady, session, loadList]);
+  // Everything that belongs to the signed-in person leaves the screen and memory with the session.
+  const clearSession = useCallback(() => {
+    certificateDrafts.current.clear();
+    clearPortalHistory(storageKey);
+    requestId.current++;
+    attestRequest.current++;
+    listRequests.current.mine++;
+    listRequests.current.all++;
+    listRequests.current.filter++;
+    setSession(null);
+    setPatients(null);
+    setAllPatients(null);
+    setFiltered(null);
+    setQuery("");
+    setAttest(null);
+    setAttestError("");
+    setAttestLoading(false);
+    setInboxWaiting(0);
+    setMessageCount(null);
+    setDetail(null);
+    setEditor(null);
+    setPublishing(null);
+    setReview(null);
+    setConsulting(false);
+    setEditingContact(false);
+    setChangingPassword(false);
+    setBusy(false);
+  }, [storageKey]);
   useEffect(() => {
     if (!session || !portalSessionReady(session)) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -343,16 +390,8 @@ export function Portal({
       timer = setTimeout(
         () => {
           if (!demo) {
-            requestId.current++;
-            listRequestId.current++;
-            clearPortalHistory(storageKey);
             void api("auth", { action: "logout" });
-            setSession(null);
-            setPatients([]);
-            setDetail(null);
-            setEditor(null);
-            setPublishing(null);
-            setBusy(false);
+            clearSession();
             setNotice("Sessionen avslutades efter 15 minuters inaktivitet.");
           }
         },
@@ -367,28 +406,39 @@ export function Portal({
       window.removeEventListener("pointerdown", reset);
       window.removeEventListener("keydown", reset);
     };
-  }, [demo, session, storageKey]);
-  async function search(e?: FormEvent) {
-    e?.preventDefault();
-    const token = ++listRequestId.current;
+  }, [demo, session, clearSession]);
+  const clearFilter = useCallback(() => {
+    listRequests.current.filter++;
+    setQuery("");
+    setFiltered(null);
+  }, []);
+  async function filterPatients(e: FormEvent) {
+    e.preventDefault();
+    const everyone = view === "all";
+    if (!normalizeSearch(query)) {
+      clearFilter();
+      void loadList(everyone ? "all" : "mine");
+      return;
+    }
+    const token = ++listRequests.current.filter;
     setError("");
-    setBusy(true);
+    setListsLoading((n) => n + 1);
     try {
-      const everyone = view === "all";
       const matches = await findPatients(query, everyone, demo);
-      if (token === listRequestId.current) (everyone ? setAllPatients : setPatients)(matches);
+      if (token === listRequests.current.filter) setFiltered({ view, patients: matches });
     } catch (e) {
-      if (token === listRequestId.current) setError((e as Error).message);
+      if (token === listRequests.current.filter) setError((e as Error).message);
     } finally {
-      if (token === listRequestId.current) setBusy(false);
+      setListsLoading((n) => n - 1);
     }
   }
   useEffect(() => {
-    if (view === "all" && session) void search();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, session]);
+    clearFilter();
+    if (view === "all" && clinicalReady) void loadList("all");
+  }, [view, clinicalReady, clearFilter, loadList]);
   const loadAttest = useCallback(async () => {
-    if (!session) return;
+    if (!clinicalReady || !session) return;
+    const token = ++attestRequest.current;
     setAttestLoading(true);
     try {
       if (demo) {
@@ -411,17 +461,21 @@ export function Portal({
             })),
         );
         setAttest(drafts);
-      } else setAttest(await api("clinical", { action: "attestations" }));
+      } else {
+        const items = await api("clinical", { action: "attestations" });
+        if (token !== attestRequest.current) return;
+        setAttest(items);
+      }
       setAttestError("");
     } catch (e) {
-      setAttestError((e as Error).message);
+      if (token === attestRequest.current) setAttestError((e as Error).message);
     } finally {
-      setAttestLoading(false);
+      if (token === attestRequest.current) setAttestLoading(false);
     }
-  }, [demo, session]);
+  }, [demo, session, clinicalReady]);
   useEffect(() => {
     // Inbox badge: the cheap unaudited check, every 15 s while the page is visible.
-    if (demo || !session) return;
+    if (demo || !clinicalReady) return;
     let active = true;
     const check = async () => {
       if (document.visibilityState !== "visible") return;
@@ -440,7 +494,7 @@ export function Portal({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [demo, session]);
+  }, [demo, session, clinicalReady]);
   useEffect(() => {
     void loadAttest();
     const refresh = () => void loadAttest();
@@ -500,7 +554,7 @@ export function Portal({
     }
   }, [loadPatient]);
 
-  const historyEnabled = !checking && !!session && portalSessionReady(session) && session.clinical !== false && !administration;
+  const historyEnabled = clinicalReady;
   const accountId = session?.userId;
   useEffect(() => { certificateDrafts.current.clear(); }, [accountId]);
 
@@ -657,8 +711,9 @@ export function Portal({
     const patch = (p: Patient) => (p.id === id ? { ...p, ...contact } : p);
     if (demo) storeDemo({ ...detail, patient: patch(detail.patient) });
     else setDetail((d) => (d && d.patient.id === id ? { ...d, patient: patch(d.patient) } : d));
-    setPatients((list) => list.map(patch));
+    setPatients((list) => list && list.map(patch));
     setAllPatients((list) => list && list.map(patch));
+    setFiltered((result) => result && { ...result, patients: result.patients.map(patch) });
     setEditingContact(false);
   }
   const accountMenu = useRef<HTMLDetailsElement>(null);
@@ -781,18 +836,9 @@ export function Portal({
     }
   }
   async function logout() {
-    certificateDrafts.current.clear();
-    clearPortalHistory(storageKey);
-    requestId.current++;
-    listRequestId.current++;
-    setDetail(null);
-    setPatients([]);
-    setEditor(null);
-    setPublishing(null);
-    setBusy(false);
+    clearSession();
     setError("");
     setNotice("");
-    setSession(null);
     if (!demo) {
       try {
         await api("auth", { action: "logout" });
@@ -855,7 +901,9 @@ export function Portal({
         links={links}
       />
     );
-  const rows = view === "all" ? (allPatients ?? []) : patients;
+  const list = view === "all" ? allPatients : patients;
+  const matches = filtered?.view === view ? filtered.patients : null;
+  const rows = matches ?? list ?? [];
   const showView = (target: View, agency = routeRef.current.agency) =>
     navigate({ view: target, patientId: null, tab: "overview", metric: null, range: 30, agency });
   const closeDetail = () => showView(routeRef.current.view);
@@ -864,7 +912,8 @@ export function Portal({
       lab: records.filter((x) => x.kind === "lab").length,
       imaging: records.filter((x) => x.kind === "imaging").length,
       vaccination: records.filter((x) => x.kind === "vaccination").length,
-      vitals: new Set(detail?.vitals.map((v) => v.kind) ?? []).size,
+      // The number of metrics the tab shows, counted by the database. The journal itself only carries a few of them.
+      vitals: demo ? new Set(detail?.vitals.map((v) => v.kind) ?? []).size : detail?.metric_count,
       messages: messageCount,
     },
     drafts = records.filter((x) => x.status === "draft");
@@ -955,20 +1004,20 @@ export function Portal({
           </button>
           <button
             className={"nav-item" + (view === "patients" || view === "all" ? " selected" : "")}
-            aria-label={`Patienter (${patients.length} egna)`}
+            aria-label={patients ? `Patienter (${directoryCount(patients)} egna)` : "Patienter"}
             onClick={() => {
               rail.navClick((view === "patients" || view === "all") && !detail);
-              setQuery("");
+              clearFilter();
               showView(view === "all" ? "all" : "patients");
             }}
           >
             <Users size={17} />
             <span className="nav-label">Patienter</span>
-            <span className="nav-count">{patients.length}</span>
+            {patients && <span className="nav-count">{directoryCount(patients)}</span>}
           </button>
           <button
             className={"nav-item" + (view === "attest" ? " selected" : "")}
-            aria-label={`Attestering (${attest?.length ?? 0})`}
+            aria-label={attest ? `Attestering (${attest.length})` : "Attestering"}
             onClick={() => {
               rail.navClick((view === "attest") && !detail);
               showView("attest");
@@ -1067,15 +1116,12 @@ export function Portal({
                   })
                 ) : view === "patients" || view === "all" ? (
                   // Patienter: my own patients and the whole clinic as two tabs.
-                  ([["patients", "Mina patienter", Users, patients.length], ["all", "Alla patienter", UsersRound, allPatients?.length]] as const).map(([id, label, Icon, count]) => (
+                  ([["patients", "Mina patienter", Users, patients], ["all", "Alla patienter", UsersRound, allPatients]] as const).map(([id, label, Icon, people]) => (
                     <button key={id} role="tab" aria-selected={!detail && view === id} className={!detail && view === id ? "active" : ""}
-                      onClick={() => {
-                        if (view !== id) setQuery("");
-                        showView(id);
-                      }}>
+                      onClick={() => showView(id)}>
                       <Icon size={15} />
                       {label}
-                      {count != null && <span className="wb-count">{count}</span>}
+                      {people && <span className="wb-count">{directoryCount(people)}</span>}
                     </button>
                   ))
                 ) : (
@@ -1149,22 +1195,28 @@ export function Portal({
           ) : !detail ? (
             <div className="grid-view">
               <div className="grid-toolbar">
-                <form className="grid-filter" onSubmit={search}>
+                <form className="grid-filter" onSubmit={filterPatients}>
                   <Search size={16} />
                   <input
                     aria-label="Filtrera patienter"
                     placeholder="Filtrera på namn eller personnummer…"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      if (normalizeSearch(e.target.value)) setQuery(e.target.value);
+                      else clearFilter();
+                    }}
                     maxLength={120}
                   />
                 </form>
                 <button
                   className="grid-btn"
                   type="button"
-                  disabled={busy}
+                  disabled={listsLoading > 0}
                   aria-label="Uppdatera"
-                  onClick={() => void search()}
+                  onClick={() => {
+                    clearFilter();
+                    void loadList(view === "all" ? "all" : "mine");
+                  }}
                 >
                   <RefreshCw size={15} />
                 </button>
@@ -1221,16 +1273,17 @@ export function Portal({
                 </table>
                 {!rows.length && (
                   <Empty
-                    title="Inga patienter att visa"
-                    description={view === "all" ? "Inga patienter matchar sökningen." : "En administratör behöver koppla ditt personalkonto till verifierade patienter."}
+                    title={matches ? "Ingen träff" : list ? "Inga patienter att visa" : listsLoading ? "Hämtar patienter…" : "Listan är inte hämtad"}
+                    description={matches ? "Inga patienter matchar filtret." : !list ? (listsLoading ? "" : "Tryck på Uppdatera för att försöka igen.")
+                      : view === "all" ? "Kliniken har inga patienter ännu." : "En administratör behöver koppla ditt personalkonto till verifierade patienter."}
                   />
                 )}
               </div>
               <div className="grid-footer">
-                <span>Sida 1 av 1</span>
+                <span>{rows.length >= directoryLimit ? `Visar de ${directoryLimit} första. Filtrera för att hitta fler.` : "Sida 1 av 1"}</span>
                 <span>
-                  {view === "all" ? "Tilldelning ändras i administrationsportalen · " : ""}
-                  {rows.length} {rows.length === 1 ? "patient" : "patienter"}
+                  {view === "all" && "Tilldelning ändras i administrationsportalen"}
+                  {(matches || list) && `${view === "all" ? " · " : ""}${directoryCount(rows)} ${rows.length === 1 ? "patient" : "patienter"}`}
                 </span>
               </div>
             </div>
@@ -1544,16 +1597,7 @@ export function Portal({
             setChangingPassword(false);
             if (!result) return;
             setNotice(result.message);
-            if (result.signedOut) {
-              requestId.current++;
-              listRequestId.current++;
-              clearPortalHistory(storageKey);
-              setDetail(null);
-              setPatients([]);
-              setEditor(null);
-              setPublishing(null);
-              setSession(null);
-            }
+            if (result.signedOut) clearSession();
           }}
         />
       )}

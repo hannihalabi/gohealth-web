@@ -30,10 +30,13 @@ export function PatientsOverview({
   organizationId,
   demo,
   registeredFallback,
+  onChanged,
 }: {
   organizationId: string;
   demo: boolean;
   registeredFallback: number;
+  /** A decision changes the clinic's totals on the other tabs. */
+  onChanged?: () => void;
 }) {
   const [data, setData] = useState<PipelineData | null>(demo ? { ...empty, registered: registeredFallback } : null),
     [error, setError] = useState(""),
@@ -69,6 +72,7 @@ export function PatientsOverview({
         identityAttested: decision === "approve",
       });
       setConfirm("");
+      onChanged?.();
       await load();
     } catch (e) {
       setError((e as Error).message);

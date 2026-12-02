@@ -127,7 +127,7 @@ export function AttestationGrid({
       </div>
       <div className="grid-footer">
         <span>{isDoctor ? "Läkare granskar och publicerar" : "Endast läkare kan publicera"}</span>
-        <span>{items?.length ?? 0} {items?.length === 1 ? "uppgift" : "uppgifter"}</span>
+        {items && <span>{items.length} {items.length === 1 ? "uppgift" : "uppgifter"}</span>}
       </div>
     </div>
   );

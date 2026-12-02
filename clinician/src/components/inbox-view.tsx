@@ -141,7 +141,7 @@ export function InboxView({ demo, authorName, onOpenPatient, onWaiting, onCalend
         <div className="inbox-filters" role="tablist" aria-label="Filter">
           {([["waiting", "Väntar på svar"], ["mine", "Mina"], ["all", "Hela kliniken"], ["archived", "Arkiverade"]] as const).map(([id, label]) => (
             <button key={id} role="tab" aria-selected={filter === id} className={filter === id ? "active" : ""} onClick={() => onFilter(id)}>
-              {label} <span>{counts[id]}</span>
+              {label} {data && <span>{counts[id]}</span>}
             </button>
           ))}
         </div>

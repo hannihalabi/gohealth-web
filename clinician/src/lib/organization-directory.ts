@@ -1,4 +1,4 @@
-import type { Member } from "./administration";
+import { teamRoles, type Member } from "./administration";
 import type { OverviewData } from "./overview";
 
 export type OrganizationDirectory = {
@@ -55,6 +55,13 @@ export async function readOrganizationDirectory(
     pending: administration.first.counts.pending,
     checkedAt: administration.first.checkedAt,
   };
+}
+
+/** How many active nurses, psychologists and secretaries work in an active doctor's team. */
+export function teamCoverage(members: Member[]) {
+  const staff = members.filter((m) => teamRoles.includes(m.role) && m.active);
+  const inTeam = groupCareTeams(members).teams.reduce((sum, t) => sum + t.nurses.length, 0);
+  return { total: staff.length, inTeam };
 }
 
 export function groupCareTeams(members: Member[]) {

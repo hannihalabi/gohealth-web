@@ -164,13 +164,17 @@ export async function POST(request: Request) {
         });
         break;
       case "patient": {
-        const [detail, contact] = await Promise.all([
+        const [detail, contact, metrics] = await Promise.all([
           db.rpc("clinician_patient", { p_patient: body.patientId }),
           db.rpc("clinician_patient_contact", { p_patient: body.patientId }),
+          db.rpc("clinician_patient_metric_count", { p_patient: body.patientId }),
         ]);
-        // Contact details are secondary: the journal still opens if they cannot be read.
-        result = detail.error || contact.error ? detail
-          : { ...detail, data: { ...detail.data, patient: { ...detail.data.patient, ...contact.data } } };
+        // Contact details and the tab's count are secondary: the journal still opens if they cannot be read.
+        result = detail.error ? detail : { ...detail, data: {
+          ...detail.data,
+          patient: { ...detail.data.patient, ...(contact.error ? {} : contact.data) },
+          metric_count: metrics.error ? null : metrics.data,
+        } };
         break;
       }
       case "set_contact":

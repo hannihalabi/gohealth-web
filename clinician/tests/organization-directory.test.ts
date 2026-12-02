@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DirectoryError, groupCareTeams, readOrganizationDirectory } from "../src/lib/organization-directory";
+import { DirectoryError, groupCareTeams, readOrganizationDirectory, teamCoverage } from "../src/lib/organization-directory";
 import type { Member } from "../src/lib/administration";
 
 const organizationId = "30000000-0000-4000-8000-000000000001";
@@ -87,4 +87,12 @@ test("nurses, psychologists and medical secretaries all work in a doctor's team"
   assert.deepEqual(groups.teams[0].nurses.map((m) => m.role).sort(), ["nurse", "psychologist", "secretary"]);
   assert.deepEqual(groups.unassigned.map((m) => m.user_id), [loose.user_id]);
   assert.equal(groups.administrators.length, 1);
+});
+
+test("team coverage counts every team role once and never more people than there are", () => {
+  const doctor = member(1);
+  const inTeam = (id: number, role: Member["role"], extra: Partial<Member> = {}): Member => ({ ...member(id, role), doctor_id: "1", ...extra });
+  assert.deepEqual(teamCoverage([doctor, inTeam(2, "nurse"), inTeam(3, "psychologist"), inTeam(4, "secretary")]), { total: 3, inTeam: 3 });
+  assert.deepEqual(teamCoverage([doctor, inTeam(2, "nurse"), inTeam(3, "nurse", { doctor_id: null }), inTeam(4, "nurse", { active: false })]), { total: 2, inTeam: 1 });
+  assert.deepEqual(teamCoverage([{ ...doctor, active: false }, inTeam(2, "nurse")]), { total: 1, inTeam: 0 });
 });

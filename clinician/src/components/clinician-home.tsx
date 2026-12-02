@@ -342,6 +342,8 @@ function DeviationsCard({ data, selected, setTab, isDoctor, onReview, onOpenPati
   const open = (category: string) => group(category).filter((d) => !d.reviewed_at).length;
   const tab = selected ?? (open("lab") ? "lab" : open("vitals") ? "vitals" : "sync");
   const rows = group(tab).sort((a, b) => Number(!!a.reviewed_at) - Number(!!b.reviewed_at));
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? rows : rows.slice(0, 14);
   return (
     <Card id="home-deviations" icon={<Activity size={18} />} title="Avvikelser i din patientpool" subtitle="Dina patienter jämfört med sina egna värden och referensintervall">
       <div className="home-seg" role="tablist" aria-label="Typ av avvikelse">
@@ -353,10 +355,10 @@ function DeviationsCard({ data, selected, setTab, isDoctor, onReview, onOpenPati
         ))}
       </div>
       {!rows.length ? (
-        <p className="home-empty">{tab === "lab" ? "Inga provsvar utanför referens senaste 90 dagarna." : tab === "sync" ? "Alla patienter har synkat de senaste 14 dagarna." : "Inga avvikande trender hos dina patienter."}</p>
+        <p className="home-empty">{tab === "lab" ? "Inga provsvar utanför referens senaste 90 dagarna." : tab === "sync" ? "Ingen patient har slutat synka de senaste 14 dagarna." : "Inga avvikande trender hos dina patienter."}</p>
       ) : (
         <ul className="dev-list">
-          {rows.slice(0, 14).map((d) => (
+          {shown.map((d) => (
             <li key={d.patient_id + (d.key ?? d.rule + d.detail)} className={d.reviewed_at ? "is-reviewed" : ""}>
               <span className={"home-dot " + d.severity} aria-label={d.severity === "high" ? "Hög" : d.severity === "warn" ? "Bevaka" : "Information"} />
               <button className="dev-main" onClick={() => onOpenPatient({ id: d.patient_id, display_name: d.display_name }, d.category === "lab" ? "lab" : d.category === "vitals" ? "vitals" : "overview")}>
@@ -379,6 +381,9 @@ function DeviationsCard({ data, selected, setTab, isDoctor, onReview, onOpenPati
             </li>
           ))}
         </ul>
+      )}
+      {rows.length > shown.length && (
+        <button type="button" className="home-link" onClick={() => setExpanded(true)}>Visa alla {rows.length} <ArrowRight size={14} /></button>
       )}
       <p className="home-foot">
         Blodprover: senaste publicerade värde per analys mot referensintervallet. Vitalparametrar: senaste 7 dagarna mot patientens 60 dagar före.

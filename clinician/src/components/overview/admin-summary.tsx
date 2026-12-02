@@ -1,8 +1,8 @@
 "use client";
 import { Globe, Smartphone, UserCheck, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { invitationState, type AdministrationData, type Member } from "@/lib/administration";
-import { groupCareTeams, readOrganizationDirectory } from "@/lib/organization-directory";
+import { invitationState, patientTotals, type AdministrationData, type Member } from "@/lib/administration";
+import { groupCareTeams, readOrganizationDirectory, teamCoverage } from "@/lib/organization-directory";
 import type { PipelineData } from "@/lib/pipeline";
 
 type Counts = { members: Member[]; pending: number; signups: number; applications: number };
@@ -76,20 +76,14 @@ export function AdminSummary({ organizationId, demo, administration }: { organiz
     };
   }, [demo, live, administration]);
 
-  const patients = useMemo(() => {
-    const active = (administration?.patients ?? []).filter((p) => p.active);
-    const assigned = new Set((administration?.assignments ?? []).filter((a) => a.active).map((a) => a.patient_id));
-    return { total: active.length, assigned: active.filter((p) => assigned.has(p.id)).length };
-  }, [administration]);
+  const patients = administration && patientTotals(administration);
 
   if (!counts)
     return error ? <p className="alert error" role="alert">{error}</p> : <p className="overview-empty" role="status">Hämtar sammanfattning…</p>;
 
   const { teams, unassigned } = groupCareTeams(counts.members);
   const activeTeams = teams.filter((t) => t.doctor.active);
-  const nurses = counts.members.filter((m) => m.role === "nurse" && m.active);
-  const nursesInTeams = activeTeams.reduce((sum, t) => sum + t.nurses.length, 0);
-  const waiting = patients.total - patients.assigned;
+  const team = teamCoverage(counts.members);
 
   return (
     <div className="as">
@@ -101,19 +95,23 @@ export function AdminSummary({ organizationId, demo, administration }: { organiz
       </div>
       <section className="as-card">
         <h3>Patienter tilldelade</h3>
-        <div className="as-ringrow">
-          <Ring value={patients.assigned} total={patients.total} />
-          <div>
-            <strong>{patients.assigned} av {patients.total}</strong>
-            <span className={waiting ? "as-warn" : "as-ok"}>{waiting ? `${waiting} utan behandlare` : "Alla har en behandlare"}</span>
+        {patients ? (
+          <div className="as-ringrow">
+            <Ring value={patients.patients - patients.unassigned} total={patients.patients} />
+            <div>
+              <strong>{patients.patients - patients.unassigned} av {patients.patients}</strong>
+              <span className={patients.unassigned ? "as-warn" : "as-ok"}>
+                {patients.unassigned ? `${patients.unassigned} utan behandlare` : patients.patients ? "Alla har en behandlare" : "Inga patienter ännu"}
+              </span>
+            </div>
           </div>
-        </div>
+        ) : <p className="overview-empty" role="status">Hämtar…</p>}
       </section>
       <section className="as-card">
         <h3>
           Vårdteam
-          <span className={nurses.length - nursesInTeams ? "as-warn" : "as-ok"}>
-            {nurses.length ? `${nursesInTeams} av ${nurses.length} sjuksköterskor tilldelade` : "Inga sjuksköterskor"}
+          <span className={team.total > team.inTeam ? "as-warn" : "as-ok"}>
+            {team.total ? `${team.inTeam} av ${team.total} i ett läkarteam` : "Ingen teampersonal"}
           </span>
         </h3>
         {activeTeams.length ? (
@@ -122,7 +120,7 @@ export function AdminSummary({ organizationId, demo, administration }: { organiz
               <li key={doctor.user_id}>
                 <span className="as-doc"><UserCheck size={14} />{doctor.display_name}</span>
                 <span className="as-chips">
-                  <b>{teamNurses.length}</b> sjuksköt. · <b>{doctor.patient_count ?? 0}</b> patienter
+                  <b>{teamNurses.length}</b> i teamet · <b>{doctor.patient_count ?? 0}</b> {doctor.patient_count === 1 ? "patient" : "patienter"}
                 </span>
                 {teamNurses.length > 0 && <small>{teamNurses.map((n) => n.display_name).join(", ")}</small>}
               </li>
