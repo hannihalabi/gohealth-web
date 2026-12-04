@@ -6,9 +6,11 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LabRange } from "@/components/lab-range";
 import { AssistantAvatar } from "@/components/assistant-avatar";
+import { reducedMotion, useTypewriter } from "@/components/typewriter";
 import { buildBriefing, deviationCategory, followupsDue, greetingFor, type FocusTarget } from "@/lib/assistant";
 import { addDays, stockholmDate, weekStart } from "@/lib/booking";
 import type { HomeConsultation, HomeData, HomeDeviation, HomeMeeting } from "@/lib/clinician-home";
+import "./assistant-hero.css";
 import "./clinician-home.css";
 
 async function post(body: unknown, signal?: AbortSignal) {
@@ -33,42 +35,6 @@ const kindLabel: Record<string, string> = { lab: "Provsvar", vaccination: "Vacci
 const visitLabel: Record<string, string> = { video: "Video", phone: "Telefon", clinic: "Besök" };
 const num = (n: number | undefined | null) => (n == null ? "–" : String(Math.round(n * 10) / 10).replace(".", ","));
 const noLines: string[] = [];
-const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/**
- * Animate each requested briefing. Later background updates and reviews appear at once.
- */
-function useTypewriter(lines: string[], real: boolean, replay: number) {
-  const [line, setLine] = useState(0);
-  const [chars, setChars] = useState(0);
-  const typedReal = useRef(false);
-  const lastReplay = useRef(replay);
-  const text = lines.join("\n");
-  useEffect(() => {
-    const poked = replay !== lastReplay.current;
-    lastReplay.current = replay;
-    if (reducedMotion() || (typedReal.current && !poked)) {
-      setLine(lines.length);
-      return;
-    }
-    if (real) typedReal.current = true;
-    setLine(0);
-    setChars(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, replay]);
-  useEffect(() => {
-    if (line >= lines.length) return;
-    const full = lines[line].length;
-    const t = setTimeout(() => {
-      if (chars < full) setChars((c) => Math.min(full, c + 2));
-      else { setLine((l) => l + 1); setChars(0); }
-    }, chars < full ? 18 : 420);
-    return () => clearTimeout(t);
-  }, [line, chars, lines]);
-  const shown = lines.map((l, i) => (i < line ? l : i === line ? l.slice(0, chars) : ""));
-  return { shown, typing: line < lines.length, skip: () => setLine(lines.length) };
-}
-
 export function ClinicianHome({ demo, name, demoData, onOpenPatient, onAttest, onCalendar }: {
   demo: boolean;
   name: string;

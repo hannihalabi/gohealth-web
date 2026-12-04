@@ -8,7 +8,9 @@ import "./assistant-avatar.css";
  * glances around when idle, talks while its text is typed, smiles when hovered and bounces when poked.
  * All motion stops for users who prefer reduced motion.
  */
-export function AssistantAvatar({ mood, talking, onPoke, busy, controls }: { mood: Mood; talking: boolean; onPoke: () => void; busy?: boolean; controls?: string }) {
+export function AssistantAvatar({ mood, talking, onPoke, busy, controls, label = "Assistera mig med avataren" }: {
+  mood: Mood; talking: boolean; onPoke: () => void; busy?: boolean; controls?: string; label?: string;
+}) {
   const ref = useRef<HTMLButtonElement>(null);
   const [blink, setBlink] = useState(false);
   const [poked, setPoked] = useState(false);
@@ -91,7 +93,7 @@ export function AssistantAvatar({ mood, talking, onPoke, busy, controls }: { moo
       onPointerLeave={() => setHappy(false)}
       onFocus={() => setHappy(true)}
       onBlur={() => setHappy(false)}
-      aria-label="Assistera mig med avataren"
+      aria-label={label}
       aria-controls={controls}
       aria-disabled={busy}
     >

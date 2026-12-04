@@ -1,8 +1,10 @@
 "use client";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, CheckCircle2, Dumbbell, FlaskConical, Footprints, Minus, Moon, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ComparisonChart } from "@/components/comparison-chart";
-import type { ClinicalRecord } from "@/lib/model";
+import { PatientBrief } from "@/components/patient-brief";
+import type { ClinicalRecord, Patient } from "@/lib/model";
+import type { BriefData, BriefTab } from "@/lib/patient-brief";
 import {
   comparable, compare, labScreening, moreIsBetter, sleepBand, sleepTone, weeklyActivityGoal,
   type Comparison, type LabFlag, type Period, type Tone,
@@ -163,15 +165,23 @@ function Skeleton({ title, icon, color }: { title: string; icon: ReactNode; colo
 }
 
 /**
- * The patient's overview: sleep, steps and physical activity this period against the one before, and every newest
- * blood test outside its reference interval. Everything else lives in its own tab.
+ * The patient's overview: on request a summary before a call, then sleep, steps and physical activity this period
+ * against the one before, and every newest blood test outside its reference interval. Everything else lives in its own tab.
  */
-export function PatientOverview({ records, load, toolbar, onMetric, onLabs }: {
+export function PatientOverview({ patient, records, load, brief, toolbar, onMetric, onLabs, onTab }: {
+  patient: Patient;
   records: ClinicalRecord[];
   load: (signal: AbortSignal) => Promise<TrendResponse>;
+  /** The summary's other sources (messages and bookings), and where the portal keeps the latest summary. */
+  brief: {
+    cached: BriefData | null;
+    load: (signal: AbortSignal) => Promise<Pick<BriefData, "messages" | "meetings">>;
+    remember: (data: BriefData) => void;
+  };
   toolbar?: ReactNode;
   onMetric: (kind: string) => void;
   onLabs: () => void;
+  onTab: (tab: BriefTab) => void;
 }) {
   const [period, setPeriod] = useState<Period>(7);
   const [trend, setTrend] = useState<TrendResponse | null>(null);
@@ -208,6 +218,17 @@ export function PatientOverview({ records, load, toolbar, onMetric, onLabs }: {
       : null;
     return { sleep, steps, activity, activityKind, stepKind };
   }, [trend, period]);
+
+  // The summary reads the same health data as the cards, fresh, and refreshes the cards with it.
+  const { load: loadBriefExtras, remember } = brief;
+  const summarize = useCallback(async (signal: AbortSignal): Promise<BriefData> => {
+    const [fresh, extras] = await Promise.all([load(signal).catch(() => null), loadBriefExtras(signal)]);
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    if (fresh) setTrend(fresh);
+    const data = { series: fresh?.series ?? null, ...extras, at: new Date().toISOString() };
+    remember(data);
+    return data;
+  }, [load, loadBriefExtras, remember]);
 
   const periodText = period === 7 ? "förra veckan" : "föregående 30 dagar";
 
@@ -252,6 +273,8 @@ export function PatientOverview({ records, load, toolbar, onMetric, onLabs }: {
   const hourStep = (max: number) => Math.max(1, Math.ceil(max / 60 / 3)) * 60;
   return (
     <div className="po">
+      <PatientBrief patient={patient} records={records} cached={brief.cached} summarize={summarize}
+        onFocus={(f) => (f.metric ? onMetric(f.metric) : f.tab === "lab" ? onLabs() : f.tab && onTab(f.tab))} />
       <div className="po-toolbar">
         <div className="po-period" role="radiogroup" aria-label="Jämförelseperiod">
           {([7, 30] as const).map((p) => (

@@ -2,6 +2,8 @@
 import { VitalsWorkspace, type VitalRange } from "@/components/vitals-workspace";
 import { PatientOverview } from "@/components/patient-overview";
 import { overviewTrendDays } from "@/lib/patient-overview";
+import type { BriefData, BriefMeeting } from "@/lib/patient-brief";
+import { stockholmDate } from "@/lib/booking";
 import { rowsFromVitals } from "@/lib/vitals-trend";
 import { ClinicianHome } from "@/components/clinician-home";
 import { ClinicianNews } from "@/components/clinician-news";
@@ -188,6 +190,10 @@ const timestamp = (value: string) =>
     dateStyle: "short",
     timeStyle: "short",
   });
+/** A kept summary is shown again for a quarter of an hour; after that the clinician asks for a new one. */
+function freshBrief(data: BriefData | undefined) {
+  return data && Date.now() - Date.parse(data.at) < 15 * 60000 ? data : null;
+}
 async function api(path: string, body?: unknown, signal?: AbortSignal) {
   const r = await fetch(`/api/${path}`, {
     method: body ? "POST" : "GET",
@@ -301,6 +307,8 @@ export function Portal({
   }, []);
   // Unsent certificate texts survive a tab switch. Memory only, and cleared at logout.
   const certificateDrafts = useRef<CertificateDrafts>(new Map());
+  /** The latest summary before a call, per patient, while the session lasts. */
+  const briefCache = useRef(new Map<string, BriefData>());
   const demoCache = useRef(new Map<string, PatientDetail>()),
     requestId = useRef(0),
     attestRequest = useRef(0),
@@ -357,6 +365,7 @@ export function Portal({
   // Everything that belongs to the signed-in person leaves the screen and memory with the session.
   const clearSession = useCallback(() => {
     certificateDrafts.current.clear();
+    briefCache.current.clear();
     clearPortalHistory(storageKey);
     requestId.current++;
     attestRequest.current++;
@@ -700,6 +709,32 @@ export function Portal({
       ? Promise.resolve({ days, series: rowsFromVitals(demoSummaryVitals ?? []) })
       : api("clinical", { action: "vitals_trend", patientId: summaryPatientId, days }, signal);
   }, [demo, demoSummaryVitals, summaryPatientId]);
+  // The summary before a call also reads the conversation's counts (not its content, so not a journal read)
+  // and the clinician's own booked meetings with the patient over the coming six weeks.
+  const loadBriefExtras = useCallback(async (signal: AbortSignal): Promise<Pick<BriefData, "messages" | "meetings">> => {
+    const id = summaryPatientId;
+    if (!id) return { messages: null, meetings: null };
+    if (demo) {
+      const meetings = (demoHome().agenda ?? []).filter((m) => m.patient_id === id);
+      return { messages: { count: 2, waiting: 1 }, meetings };
+    }
+    const [poll, calendar] = await Promise.allSettled([
+      api("clinical", { action: "messages", op: "poll", patientId: id }, signal),
+      api("clinical", { action: "calendar", op: "list", from: stockholmDate(), days: 42 }, signal),
+    ]);
+    const messages = poll.status === "fulfilled" && typeof poll.value?.count === "number"
+      ? { count: poll.value.count as number, waiting: Number(poll.value.waiting) || 0 } : null;
+    if (messages && !signal.aborted) setMessageCount(messages.count);
+    type Time = { starts_at: string; ends_at: string; booking: { patient_id: string; visit_type: string } | null };
+    const meetings = calendar.status === "fulfilled" && Array.isArray(calendar.value?.times)
+      ? (calendar.value.times as Time[]).flatMap((t): BriefMeeting[] =>
+          t.booking?.patient_id === id ? [{ starts_at: t.starts_at, ends_at: t.ends_at, visit_type: t.booking.visit_type }] : [])
+      : null;
+    return { messages, meetings };
+  }, [demo, summaryPatientId]);
+  const rememberBrief = useCallback((data: BriefData) => {
+    if (summaryPatientId) briefCache.current.set(summaryPatientId, data);
+  }, [summaryPatientId]);
   const [changingPassword, setChangingPassword] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
   async function saveContact(phone: string, email: string) {
@@ -1358,8 +1393,9 @@ export function Portal({
                 ))}
               </div>
               {tab === "overview" ? (
-                <PatientOverview key={detail.patient.id} records={detail.records} load={loadSummaryTrend}
-                  onLabs={() => setTab("lab")}
+                <PatientOverview key={detail.patient.id} patient={detail.patient} records={detail.records} load={loadSummaryTrend}
+                  brief={{ cached: freshBrief(briefCache.current.get(detail.patient.id)), load: loadBriefExtras, remember: rememberBrief }}
+                  onLabs={() => setTab("lab")} onTab={setTab}
                   onMetric={(metric) => navigate({ tab: "vitals", metric, range: 90 })}
                   toolbar={<>
                     {!!drafts.length && (
