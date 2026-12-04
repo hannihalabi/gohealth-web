@@ -89,10 +89,10 @@ function sleepLine(c: Comparison): { line: string; chip?: BriefFocus } | null {
   if (c.current === null) return null;
   const minutes = c.current / 60;
   const band = minutes < sleepBand.low ? "under" : minutes > sleepBand.high ? "över" : "inom";
-  let line = `Sömnen är i snitt ${hoursMinutes(minutes)} per natt senaste veckan, ${band} rekommenderade 7–9 timmar`;
+  let line = `Sömnen är i snitt ${hoursMinutes(minutes)} per natt de senaste 7 nätterna, ${band} rekommenderade 7–9 timmar`;
   if (comparable(c, 7)) {
     const diff = minutes - c.previous! / 60;
-    if (Math.abs(diff) >= 10) line += ` (${diff > 0 ? "upp" : "ned"} ${hoursMinutes(Math.abs(diff))} mot veckan innan)`;
+    if (Math.abs(diff) >= 10) line += ` (${diff > 0 ? "upp" : "ned"} ${hoursMinutes(Math.abs(diff))} mot de 7 nätterna innan)`;
   }
   line += c.coverage < 7 ? `. Data finns från ${c.coverage} av 7 nätter.` : ".";
   return { line, chip: band === "inom" ? undefined : { id: "sleep", label: band === "under" ? "Kort sömn" : "Lång sömn", tone: "warn", metric: "sleep" } };

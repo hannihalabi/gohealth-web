@@ -2,6 +2,7 @@
 import { ArrowLeft, ChevronDown, ChevronUp, Minus, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, stockholmDate } from "@/lib/booking";
+import { nightDates, nightLong } from "@/lib/nights";
 import type { PatientDetail, Vital } from "@/lib/model";
 import {
   duration, formatVital, mergeSamples, metricCatalog, metricTitle,
@@ -445,7 +446,7 @@ function MetricTile({ metric, view, daily, demo, night, onOpen }: { metric: Vita
       <Spark points={view.points} bars={bars} failed={view.failed} pending={view.pending} bucket={view.bucket} />
       {view.fallback && <span className="vt-history">Inget i perioden · visar {view.fallback}</span>}
       <small>
-        {night ? `Natt till ${night.day}` : steps ? `Senaste dygnssumma ${shortDay(steps.lastDay)}` : ago(metric.latest.end_at)} · {metric.count.toLocaleString("sv-SE")} mätningar
+        {night ? `Natten ${nightLong(night.day)}` : steps ? `Senaste dygnssumma ${shortDay(steps.lastDay)}` : ago(metric.latest.end_at)} · {metric.count.toLocaleString("sv-SE")} mätningar
       </small>
       {steps?.stale && <span className="vt-data-warning">Stegdata behöver uppdateras</span>}
     </button>
@@ -459,6 +460,9 @@ function TrendChart({ points, kind, unit, bucket, dates }: { points: DayPoint[];
   const pad = { l: 54, r: 16, t: 14, b: 28 };
   if (!points.length) return <div className="vt-chart vt-chart-empty">Inga mätvärden i vald period.</div>;
   const bars = sumKinds.has(kind) || intervalKinds.has(kind);
+  // Sleep per day is a night, stored on the morning it ended: name it by both days.
+  const nights = intervalKinds.has(kind) && bucket === "day";
+  const edgeLabel = (day: string) => (nights ? nightDates(day) : bucketLabel(day, bucket));
   const showBand = !bars && points.some((p) => p.n > 1 && p.max !== p.min);
   const lows = points.map((p) => (showBand ? p.min : p.value));
   const highs = points.map((p) => (showBand ? p.max : p.value));
@@ -523,12 +527,12 @@ function TrendChart({ points, kind, unit, bucket, dates }: { points: DayPoint[];
           </>
         )}
         {active && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={h - pad.b} stroke="#71375755" strokeDasharray="4 4" />}
-        <text x={pad.l} y={h - 6} fontSize="12" fill="#787180">{bucketLabel(dates?.first ?? points[0].day, bucket)}</text>
-        <text x={w - pad.r} y={h - 6} textAnchor="end" fontSize="12" fill="#787180">{bucketLabel(dates?.last ?? points[points.length - 1].day, bucket)}</text>
+        <text x={pad.l} y={h - 6} fontSize="12" fill="#787180">{edgeLabel(dates?.first ?? points[0].day)}</text>
+        <text x={w - pad.r} y={h - 6} textAnchor="end" fontSize="12" fill="#787180">{edgeLabel(dates?.last ?? points[points.length - 1].day)}</text>
       </svg>
       {active && (
         <div className="vt-tip" style={{ left: `${(x(hover) / w) * 100}%` }}>
-          <b>{bucket === "week" ? `Vecka ${isoWeek(active.day).week}, ${isoWeek(active.day).year}` : bucketLabel(active.day, bucket)}</b>
+          <b>{bucket === "week" ? `Vecka ${isoWeek(active.day).week}, ${isoWeek(active.day).year}` : nights ? `Natten ${nightLong(active.day)}` : bucketLabel(active.day, bucket)}</b>
           <span>{valueText(kind, active.value, unit)}{bucket !== "day" && bars ? (intervalKinds.has(kind) ? " per natt" : " per dag") : ""}</span>
           {showBand && <small>{number(active.min)}–{number(active.max)} · {active.n} mätningar</small>}
           {bucket !== "day" && <small>{active.days} {active.days === 1 ? "dag" : "dagar"} med data</small>}
@@ -575,8 +579,8 @@ function MetricDetail({ patientId, metric, all, view, daily, dailyAvailable, ran
         </p>
       )}
       <div className="vt-stats">
-        <div><span>Senaste</span><strong>{night ? duration(night.seconds) : formatVital(metric.latest)}</strong><small>{steps ? shortDay(steps.lastDay) + (steps.lastDay === today ? " · pågående dygn" : "") : ago(metric.latest.end_at)}</small></div>
-        <div><span>{sumLike ? (intervalKinds.has(kind) ? "Snitt per natt" : "Snitt per dag") : "Snitt"} · {view.fallback ?? rangeText(range)}</span><strong>{stats ? valueText(kind, stats.avg, unit) : "—"}</strong><small>{stats ? `${stats.days} dagar med data` : "Ingen data"}</small></div>
+        <div><span>Senaste</span><strong>{night ? duration(night.seconds) : formatVital(metric.latest)}</strong><small>{night ? `Natten ${nightLong(night.day)}` : steps ? shortDay(steps.lastDay) + (steps.lastDay === today ? " · pågående dygn" : "") : ago(metric.latest.end_at)}</small></div>
+        <div><span>{sumLike ? (intervalKinds.has(kind) ? "Snitt per natt" : "Snitt per dag") : "Snitt"} · {view.fallback ?? rangeText(range)}</span><strong>{stats ? valueText(kind, stats.avg, unit) : "—"}</strong><small>{stats ? `${stats.days} ${intervalKinds.has(kind) ? "nätter" : "dagar"} med data` : "Ingen data"}</small></div>
         <div><span>Lägsta</span><strong>{stats ? valueText(kind, stats.min, unit) : "—"}</strong></div>
         <div><span>Högsta</span><strong>{stats ? valueText(kind, stats.max, unit) : "—"}</strong></div>
         <div><span>Förändring</span><strong>{delta?.pct === null || !delta ? "—" : `${delta.pct > 0 ? "+" : ""}${Math.round(delta.pct)} %`}</strong><small>7 dagar mot 7 före</small></div>

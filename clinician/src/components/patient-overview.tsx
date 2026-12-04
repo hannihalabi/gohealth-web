@@ -52,11 +52,11 @@ function Card({ className, icon, title, color, onOpen, children }: {
   );
 }
 
-function Legend({ color, period, band }: { color: string; period: Period; band?: string }) {
+function Legend({ color, period, band, nights }: { color: string; period: Period; band?: string; nights?: boolean }) {
   return (
     <div className="po-legend" aria-hidden="true">
-      <span><i style={{ background: color }} />Senaste {period} dagarna</span>
-      <span><i className="is-prev" />Föregående {period} dagar</span>
+      <span><i style={{ background: color }} />Senaste {period} {nights ? "nätterna" : "dagarna"}</span>
+      <span><i className="is-prev" />Föregående {period} {nights ? "nätter" : "dagar"}</span>
       <span><i className="is-trend" />Trend</span>
       {band && <span><i className="is-band" />{band}</span>}
     </div>
@@ -75,11 +75,13 @@ type Metric = {
   delta: ReactNode;
 };
 
-function MetricBody({ metric, color, label, format, tick, stepFor, band, extra, newest }: {
+function MetricBody({ metric, color, label, format, tick, stepFor, band, extra, newest, nights }: {
   metric: Metric; color: string; label: string; format: (v: number) => string; tick: (v: number) => string;
   stepFor?: (max: number) => number; band?: { low: number; high: number; label: string }; extra?: ReactNode;
-  /** What to call the newest column: "i natt" for sleep, "igår" for a full day of steps or training. */
-  newest: string;
+  /** What to call the newest column: "igår" for a full day of steps or training. */
+  newest?: string;
+  /** Sleep: columns are nights, named by both days ("tors–fre"). */
+  nights?: boolean;
 }) {
   const { comparison: c, period } = metric;
   if (!c.coverage && !c.previousCoverage) return <Empty text={`Ingen data delad de senaste ${period * 2} dagarna.`} />;
@@ -91,15 +93,16 @@ function MetricBody({ metric, color, label, format, tick, stepFor, band, extra, 
       </div>
       {extra}
       <ComparisonChart label={label} days={c.days} color={color} trend={c.trend} band={band} format={format} tick={tick}
-        stepFor={stepFor} currentLabel={`senaste ${period} dagarna`} previousLabel={`föregående ${period} dagar`}
-        recent={{ [c.days[c.days.length - 1].day]: newest }} />
-      <Legend color={color} period={period} band={band?.label} />
+        stepFor={stepFor} currentLabel={`senaste ${period} ${nights ? "nätterna" : "dagarna"}`}
+        previousLabel={`föregående ${period} ${nights ? "nätter" : "dagar"}`} nights={nights}
+        recent={newest ? { [c.days[c.days.length - 1].day]: newest } : undefined} />
+      <Legend color={color} period={period} band={band?.label} nights={nights} />
     </>
   );
 }
 
-function sparse(c: Comparison, period: Period) {
-  return <p className="po-delta"><span className="po-against">Glesa data · {c.coverage} av {period} dagar</span></p>;
+function sparse(c: Comparison, period: Period, unit = "dagar") {
+  return <p className="po-delta"><span className="po-against">Glesa data · {c.coverage} av {period} {unit}</span></p>;
 }
 
 function Gauge({ flag }: { flag: LabFlag }) {
@@ -238,7 +241,7 @@ export function PatientOverview({ patient, records, load, brief, toolbar, onMetr
       comparison: c, period, hero: c.current === null ? "–" : hoursMinutes(c.current), unit: "per natt",
       delta: comparable(c, period)
         ? <Delta change={diff} tone={sleepTone(c.current!, c.previous!)} text={signed(diff, hoursMinutes(Math.abs(diff)))} against={hoursMinutes(c.previous!)} />
-        : sparse(c, period),
+        : sparse(c, period, "nätter"),
     };
   }
   function stepsMetric(c: Comparison): Metric {
@@ -302,7 +305,7 @@ export function PatientOverview({ patient, records, load, brief, toolbar, onMetr
           <>
             <Card icon={<Moon size={17} />} title="Sömn" color={colors.sleep} onOpen={() => onMetric("sleep")}>
               <MetricBody metric={sleepMetric(metrics.sleep)} color={colors.sleep} label="Sömn per natt"
-                format={hoursMinutes} tick={(v) => `${Math.round(v / 60)} h`} stepFor={hourStep} newest="i natt"
+                format={hoursMinutes} tick={(v) => `${Math.round(v / 60)} h`} stepFor={hourStep} nights
                 band={{ ...sleepBand, label: "Rekommenderat 7–9 h" }} />
             </Card>
             <Card icon={<Footprints size={17} />} title="Steg" color={colors.steps} onOpen={() => onMetric(metrics.stepKind)}>

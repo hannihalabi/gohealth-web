@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { nightDates, nightLong, nightShort, nightTiny } from "@/lib/nights";
 import type { DayPair } from "@/lib/patient-overview";
 import "./comparison-chart.css";
 
@@ -29,15 +30,18 @@ const plotHeight = 156, axisBand = 24, gutter = 44, top = 10;
 /**
  * The current period as coloured columns, each in front of a grey column for the same position in the period before,
  * with a least-squares trend line through the current period. Hover, focus and arrow keys show one day at a time.
+ * With `nights`, each column is the night that ends on its day and is named by both days ("tors–fre").
  */
-export function ComparisonChart({ label, days, color, trend, band, format, tick, stepFor, currentLabel, previousLabel, recent }: {
+export function ComparisonChart({ label, days, color, trend, band, format, tick, stepFor, currentLabel, previousLabel, recent, nights }: {
   label: string;
   days: DayPair[];
   color: string;
   trend: { start: number; end: number } | null;
   band?: { low: number; high: number };
-  /** Names for the newest days in the weekly view, e.g. { "2026-12-01": "i natt" }. */
+  /** Names for the newest days in the weekly view, e.g. { "2026-12-01": "igår" }. */
   recent?: Record<string, string>;
+  /** Columns are nights of sleep, stored on the day the patient woke up. */
+  nights?: boolean;
   format: (value: number) => string;
   tick: (value: number) => string;
   stepFor?: (max: number) => number;
@@ -69,6 +73,12 @@ export function ComparisonChart({ label, days, color, trend, band, format, tick,
   const cx = (i: number) => gutter + slot * i + slot / 2;
   const labelEvery = days.length <= 7 ? 1 : 7;
   const shown = active === null ? null : days[active];
+  const unit = nights ? "natt" : "dag";
+  const xLabel = (day: string) => nights
+    ? (days.length <= 7 ? (slot >= 60 ? nightShort(day) : nightTiny(day)) : nightDates(day))
+    : (days.length <= 7 ? recent?.[day] ?? shortDay(day) : dayMonth.format(date(day)));
+  const name = (day: string) => (nights ? nightLong(day) : longDay(day));
+  const half = nights ? 112 : 92;
 
   function key(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -79,7 +89,7 @@ export function ComparisonChart({ label, days, color, trend, band, format, tick,
   }
 
   return (
-    <div className="cc" ref={wrap} tabIndex={0} role="group" aria-label={`${label}. Piltangenterna visar en dag i taget.`}
+    <div className="cc" ref={wrap} tabIndex={0} role="group" aria-label={`${label}. Piltangenterna visar en ${unit} i taget.`}
       onKeyDown={key} onFocus={() => setActive((i) => i ?? days.length - 1)} onBlur={() => setActive(null)}
       onPointerLeave={() => setActive(null)}>
       {width > 0 && (
@@ -101,7 +111,7 @@ export function ComparisonChart({ label, days, color, trend, band, format, tick,
               {d.value !== null && <path className="cc-cur" d={column(cx(i) - front / 2, y(d.value), front, base)} fill={color} />}
               {i % labelEvery === (days.length - 1) % labelEvery && (
                 <text className={"cc-x" + (i === active ? " is-active" : "")} x={cx(i)} y={base + 17} textAnchor="middle">
-                  {days.length <= 7 ? recent?.[d.day] ?? shortDay(d.day) : dayMonth.format(date(d.day))}
+                  {xLabel(d.day)}
                 </text>
               )}
             </g>
@@ -120,18 +130,18 @@ export function ComparisonChart({ label, days, color, trend, band, format, tick,
       )}
       {shown && (
         <div className="cc-tip" role="status"
-          style={{ left: Math.min(Math.max(cx(active!), 92), width - 92) }}>
-          <strong>{longDay(shown.day)}</strong>
+          style={{ left: Math.min(Math.max(cx(active!), half), width - half) }}>
+          <strong>{nights ? `Natten ${name(shown.day)}` : name(shown.day)}</strong>
           <span><i style={{ background: color }} /><b>{shown.value === null ? "Ingen data" : format(shown.value)}</b>{currentLabel}</span>
-          <span><i className="is-prev" /><b>{shown.prev === null ? "Ingen data" : format(shown.prev)}</b>{longDay(shown.prevDay)}</span>
+          <span><i className="is-prev" /><b>{shown.prev === null ? "Ingen data" : format(shown.prev)}</b>{name(shown.prevDay)}</span>
         </div>
       )}
       <table className="sr-only">
         <caption>{label}</caption>
-        <thead><tr><th>Dag</th><th>{currentLabel}</th><th>{previousLabel}</th></tr></thead>
+        <thead><tr><th>{nights ? "Natt" : "Dag"}</th><th>{currentLabel}</th><th>{previousLabel}</th></tr></thead>
         <tbody>{days.map((d) => (
-          <tr key={d.day}><td>{longDay(d.day)}</td><td>{d.value === null ? "Ingen data" : format(d.value)}</td>
-            <td>{d.prev === null ? "Ingen data" : `${format(d.prev)} (${longDay(d.prevDay)})`}</td></tr>
+          <tr key={d.day}><td>{name(d.day)}</td><td>{d.value === null ? "Ingen data" : format(d.value)}</td>
+            <td>{d.prev === null ? "Ingen data" : `${format(d.prev)} (${name(d.prevDay)})`}</td></tr>
         ))}</tbody>
       </table>
     </div>

@@ -65,7 +65,7 @@ test("a summary before the call: meeting, waiting messages, blood tests, sleep, 
     "Alex har 2 meddelanden som väntar på svar.",
     "4 provsvar ligger utanför referens, senast provtaget 23 nov: TSH 23 mIE/L (högt), Fritt T4 54 pmol/L (högt), Apolipoprotein B 55 g/L (högt) och 1 till.",
     "Ny bilddiagnostik: DT thorax (28 nov).",
-    "Sömnen är i snitt 6 h per natt senaste veckan, under rekommenderade 7–9 timmar.",
+    "Sömnen är i snitt 6 h per natt de senaste 7 nätterna, under rekommenderade 7–9 timmar.",
     "Stegen ligger på 8\u00a0800 per dag, upp 66 % mot veckan innan.",
     "Träningen var 62 minuter senaste veckan, 41 % av WHO:s rekommendation på 150 minuter.",
     "1 utkast är inte publicerat till patientappen.",
@@ -133,5 +133,5 @@ test("a clear change in resting pulse is raised; small changes and sparse weeks 
   assert.deepEqual(fewer.lines, ["Stegen ligger på 4\u00a0000 per dag."], "no change without a week to compare with");
   const sleepGap = buildPatientBrief({ patient, records: [], ...empty,
     series: [row("sleep", today, 8 * 3600), row("sleep", addDays(today, -1), 7.5 * 3600)] }, now);
-  assert.deepEqual(sleepGap.lines, ["Sömnen är i snitt 7 h 45 min per natt senaste veckan, inom rekommenderade 7–9 timmar. Data finns från 2 av 7 nätter."]);
+  assert.deepEqual(sleepGap.lines, ["Sömnen är i snitt 7 h 45 min per natt de senaste 7 nätterna, inom rekommenderade 7–9 timmar. Data finns från 2 av 7 nätter."]);
 });
