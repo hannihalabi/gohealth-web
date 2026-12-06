@@ -3,7 +3,7 @@
 //
 // - Signed-in patients only (Supabase JWT), at most 40 analyses a day (clinical_private.claim_meal_analysis).
 // - The photo is passed through to the Anthropic API and never stored here; nothing identifying goes with it.
-// - Secrets: ANTHROPIC_API_KEY (set with `supabase secrets set`), SUPABASE_URL and SUPABASE_ANON_KEY (provided).
+// - Secrets: ANTHROPIC_API_KEY (set with `supabase secrets set`); SUPABASE_URL is provided by the runtime.
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
@@ -129,14 +129,24 @@ export function sanitize(raw: MealAnalysis): MealAnalysis {
   };
 }
 
-const anthropic = new Anthropic();
+let anthropic: Anthropic | undefined;
+
+/** Made on first use, so the function still starts, and answers clearly, before the API key is set. */
+function claude(): Anthropic | undefined {
+  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!apiKey) return undefined;
+  anthropic ??= new Anthropic({ apiKey });
+  return anthropic;
+}
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
 
   const authorization = request.headers.get("Authorization");
   if (!authorization) return json(401, { error: "unauthorized" });
-  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+  // The project's public key: the legacy anon key where the runtime provides it, else the key the app sent.
+  const publicKey = Deno.env.get("SUPABASE_ANON_KEY") || request.headers.get("apikey") || "";
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, publicKey, {
     global: { headers: { Authorization: authorization } },
   });
   const { data: user, error: userError } = await supabase.auth.getUser();
@@ -154,6 +164,12 @@ Deno.serve(async (request) => {
     return json(400, { error: "invalid_image" });
   }
   const hint = typeof body.hint === "string" ? body.hint.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+
+  const ai = claude();
+  if (!ai) {
+    console.error("analyze-meal: ANTHROPIC_API_KEY is not set");
+    return json(501, { error: "not_configured" });
+  }
 
   // The quota is claimed before the model runs, so a failed or abandoned request still counts.
   const { error: quotaError } = await supabase.rpc("gohealth_claim_meal_analysis");
@@ -173,7 +189,7 @@ Deno.serve(async (request) => {
 
   try {
     // Streamed so a long analysis never idles out the connection; finalMessage() gathers the whole answer.
-    const response = await anthropic.beta.messages.stream({
+    const response = await ai.beta.messages.stream({
       model: "claude-opus-5-5",
       max_tokens: 16000,
       // If Claude declines, the API retries on Anthropic's recommended fallback model within the same call.
