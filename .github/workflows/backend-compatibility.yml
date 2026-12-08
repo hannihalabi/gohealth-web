@@ -23,3 +23,25 @@ jobs:
         working-directory: gohealth-backend
       - run: npm run test:database
         working-directory: web/clinician
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: test-only-placeholder
+      APP_ORIGIN: http://127.0.0.1:3040
+      ADMIN_ORIGIN: http://127.0.0.1:3040
+    defaults:
+      run:
+        working-directory: clinician
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: clinician/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
