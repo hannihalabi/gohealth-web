@@ -1,0 +1,25 @@
+name: Backend compatibility
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: web
+      - uses: actions/checkout@v4
+        with:
+          repository: hannihalabi/gohealth-backend
+          ref: 0a6a6c85c3cf8ddb6231b76f861e4a1065abe6dd
+          path: gohealth-backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: gohealth-backend
+      - run: npm run test:database
+        working-directory: web/clinician
