@@ -1,0 +1,60 @@
+name: Web
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  portal:
+    name: Typecheck, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: test-only-placeholder
+      APP_ORIGIN: http://127.0.0.1:3040
+      ADMIN_ORIGIN: http://127.0.0.1:3040
+    defaults:
+      run:
+        working-directory: clinician
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: clinician/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+  backend:
+    name: Backend database tests and contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: gohealth-web
+      # A coordinated change uses the same branch name in gohealth-backend; otherwise its main is used.
+      - name: Choose backend branch
+        id: ref
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git ls-remote --exit-code --heads https://github.com/hannihalabi/gohealth-backend.git "$BRANCH" >/dev/null; then ref="$BRANCH"; else ref=main; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "gohealth-backend: $ref"
+      - uses: actions/checkout@v4
+        with:
+          repository: hannihalabi/gohealth-backend
+          ref: ${{ steps.ref.outputs.ref }}
+          path: gohealth-backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: gohealth-backend
+      - run: node tests/database.mjs
+        working-directory: gohealth-web/clinician
